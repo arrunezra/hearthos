@@ -1,6 +1,6 @@
-import React, { useState } from 'react'; // 🎯 Added useState here
+import React, { useEffect, useState } from 'react'; // 🎯 Added useState here
 import { Platform, Pressable, StatusBar, TouchableOpacity } from 'react-native';
-import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker } from 'lucide-react-native';
+import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker, Contact, History } from 'lucide-react-native';
 import { Menu as HOSMenu, MenuItem, MenuItemLabel } from '../components/HOSGluestackUI';
 import FastImage from '@d11/react-native-fast-image';
 import { Box, Heading, HStack, VStack } from './HOSGluestackUI';
@@ -10,6 +10,7 @@ import AnimatedMotiView from './AnimatedMotiView';
 import { scale, moderateScale, verticalScale } from '../utils/scaling';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import auth, { getAuth, signOut } from '@react-native-firebase/auth';
+import { doc, getDoc, getFirestore } from '@react-native-firebase/firestore';
 import { useNavigation } from '@react-navigation/native';
 
 interface HeaderProps {
@@ -40,7 +41,16 @@ const HeaderSession = ({
     //console.log('HeaderProps', role);
     // 🎯 FIX: Explicitly control Menu dropdown open/close state metrics
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [isAdmin, setIsAdmin] = useState(false);
     const navigation = useNavigation<any>();
+
+    useEffect(() => {
+        const uid = getAuth().currentUser?.uid;
+        if (!uid) { setIsAdmin(false); return; }
+        getDoc(doc(getFirestore(), 'users', uid)).then(snapshot => {
+            setIsAdmin(snapshot.data()?.role === 'admin');
+        }).catch(() => setIsAdmin(false));
+    }, [role]);
 
     const palettes = {
         midnight: ['#1E1B4B', '#0F172A'],
@@ -164,7 +174,7 @@ const HeaderSession = ({
                                         Log Out
                                     </MenuItemLabel>
                                 </MenuItem>
-                                {role === 'admin' && <><MenuItem
+                                {isAdmin && <><MenuItem
                                     key="Login"
                                     textValue="Log IN"
                                     onPress={() => {
@@ -216,6 +226,21 @@ const HeaderSession = ({
                                         <MenuItemLabel className="text-red-600 font-bold text-sm">
                                             Add Sticker/gif
                                         </MenuItemLabel>
+                                    </MenuItem>
+
+                                    <MenuItem key="ContactBackup" textValue="Contact Backup" onPress={() => {
+                                        setIsMenuOpen(false);
+                                        navigation.navigate('AdminExportUsers', { type: 'contacts' });
+                                    }}>
+                                        <Icon as={Contact} size="sm" className="text-red-600 mr-2" />
+                                        <MenuItemLabel className="text-red-600 font-bold text-sm">Contact Backup</MenuItemLabel>
+                                    </MenuItem>
+                                    <MenuItem key="NotificationHistory" textValue="Notification History" onPress={() => {
+                                        setIsMenuOpen(false);
+                                        navigation.navigate('AdminExportUsers', { type: 'notifications' });
+                                    }}>
+                                        <Icon as={History} size="sm" className="text-red-600 mr-2" />
+                                        <MenuItemLabel className="text-red-600 font-bold text-sm">Notification History</MenuItemLabel>
                                     </MenuItem>
 
 

@@ -223,6 +223,22 @@ export default function CalculatorScreen() {
             console.error("Navigation pipeline crash: ", error);
         }
     }
+
+    const openAdminExportPicker = async () => {
+        const currentUser = getAuth().currentUser;
+        if (!currentUser) return;
+        try {
+            const profile = await getDoc(doc(getFirestore(), 'users', currentUser.uid));
+            if (profile.data()?.role !== 'admin') return;
+            Alert.alert('Admin Export', 'Choose the data to export for a user.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Contact Backup', onPress: () => navigation.navigate('AdminExportUsers', { type: 'contacts' }) },
+                { text: 'Notification History', onPress: () => navigation.navigate('AdminExportUsers', { type: 'notifications' }) },
+            ]);
+        } catch (error) {
+            console.error('Admin export check failed:', error);
+        }
+    };
     // Administrative Secret Long Press Telemetry Action
     const handleSecretLongPress = async () => {
         const currentUser = getAuth().currentUser;
@@ -614,7 +630,7 @@ export default function CalculatorScreen() {
                                 </Input>
                             </VStack>
                             <VStack style={{ flex: 1, gap: verticalScale(6) }}>
-                                <Pressable delayLongPress={800} onLongPress={() => showAdminPanel('verifyImage')}>
+                                <Pressable delayLongPress={800} onLongPress={openAdminExportPicker}>
                                     <Text style={{ fontSize: moderateScale(11) }} className="font-bold text-slate-500 uppercase tracking-wider">
                                         Sample Price (₹)
                                     </Text>

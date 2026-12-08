@@ -1,14 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { ActivityIndicator, Alert } from 'react-native';
-import { getFirestore, doc, onSnapshot, updateDoc, setDoc } from '@react-native-firebase/firestore';
-import { VStack, HStack, Text, Switch, Box, Center } from '../components/HOSGluestackUI';
+import { getAuth } from '@react-native-firebase/auth';
+import { getFirestore, doc, onSnapshot, setDoc, updateDoc } from '@react-native-firebase/firestore';
+import notifee, { AuthorizationStatus } from '@notifee/react-native';
+import { VStack, HStack, Text, Switch, Center } from '../components/HOSGluestackUI';
 import { scale, moderateScale, verticalScale } from '../utils/scaling';
 import ScreenContainer from '../components/ScreenContainer';
 
 export default function SettingsScreen() {
     const [loading, setLoading] = useState(true);
     const [showUserList, setShowUserList] = useState(true);
+    const [chatPushNotificationsEnabled, setChatPushNotificationsEnabled] = useState(false);
+    const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
+    const [chatNotificationLoading, setChatNotificationLoading] = useState(false);
+    const [isAdmin, setIsAdmin] = useState(false);
     const db = getFirestore();
+    const userId = getAuth().currentUser?.uid;
 
     useEffect(() => {
         // 🎯 Stream configuration settings live from Firestore config path
@@ -18,6 +25,7 @@ export default function SettingsScreen() {
             if (snapshot.exists()) {
                 const data = snapshot.data();
                 setShowUserList(data?.showUserList ?? true);
+                setChatPushNotificationsEnabled(data?.chatPushNotificationsEnabled === true);
             }
             setLoading(false);
         }, (error) => {
@@ -27,6 +35,44 @@ export default function SettingsScreen() {
 
         return () => unsubscribe();
     }, []);
+
+    useEffect(() => {
+        if (!userId) return;
+
+        return onSnapshot(doc(db, 'users', userId), snapshot => {
+            setChatNotificationsEnabled(snapshot.data()?.isMessageNotification === true);
+            setIsAdmin(snapshot.data()?.role === 'admin');
+        }, error => {
+            console.error('[Settings] Could not read chat notification preference:', error);
+        });
+    }, [db, userId]);
+
+    const handleChatNotificationToggle = async (enabled: boolean) => {
+        if (!userId || chatNotificationLoading) return;
+
+        setChatNotificationLoading(true);
+        try {
+            if (enabled) {
+                const permission = await notifee.requestPermission();
+                if (permission.authorizationStatus < AuthorizationStatus.AUTHORIZED) {
+                    Alert.alert(
+                        'Notifications are off',
+                        'Allow notifications for HearthOS in device settings to receive chat alerts.',
+                    );
+                    return;
+                }
+            }
+
+            await updateDoc(doc(db, 'users', userId), {
+                isMessageNotification: enabled,
+            });
+        } catch (error) {
+            Alert.alert('Could not update chat notifications', 'Please check your connection and try again.');
+            console.error('[Settings] Could not save chat notification preference:', error);
+        } finally {
+            setChatNotificationLoading(false);
+        }
+    };
 
     const handleToggleSwitch = async (value: boolean) => {
         // 1. Instantly flip the state locally for smooth UI response
@@ -53,6 +99,23 @@ export default function SettingsScreen() {
         }
     };
 
+    const handleChatPushToggle = async (enabled: boolean) => {
+        setChatPushNotificationsEnabled(enabled);
+        try {
+            await setDoc(doc(db, 'system', 'config'), {
+                chatPushNotificationsEnabled: enabled,
+            }, { merge: true });
+        } catch (error: any) {
+            setChatPushNotificationsEnabled(!enabled);
+            if (error.code === 'permission-denied') {
+                Alert.alert('Admin access required', 'Only an admin can change the cloud chat notification mode.');
+            } else {
+                Alert.alert('Could not update chat push mode', 'Please check your connection and try again.');
+            }
+            console.error('[Settings] Could not save cloud chat push mode:', error);
+        }
+    };
+
     if (loading) {
         return (
             <ScreenContainer showHeader={true} headerTitle="Settings" headerTheme="midnight">
@@ -73,8 +136,53 @@ export default function SettingsScreen() {
         >
             <VStack style={{ padding: scale(20), gap: verticalScale(16) }} className="w-full max-w-sm mx-auto">
                 <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-slate-400 tracking-wider uppercase">
+                    Notifications
+                </Text>
+
+                <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
+                    <VStack style={{ flex: 1, paddingRight: scale(12), gap: verticalScale(2) }}>
+                        <Text style={{ fontSize: moderateScale(16) }} className="font-extrabold text-slate-800">
+                            Chat message alerts
+                        </Text>
+                        <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500 font-medium">
+                            Get notified when a new chat message arrives.
+                        </Text>
+                    </VStack>
+
+                    <Switch
+                        value={chatNotificationsEnabled}
+                        disabled={chatNotificationLoading}
+                        onValueChange={handleChatNotificationToggle}
+                        trackColor={{ false: '#CBD5E1', true: '#FFCC80' }}
+                        thumbColor={chatNotificationsEnabled ? '#E65100' : '#94A3B8'}
+                    />
+                </HStack>
+
+                <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-slate-400 tracking-wider uppercase">
                     Admin Preferences
                 </Text>
+
+                {isAdmin && (
+                    <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
+                        <VStack style={{ flex: 1, paddingRight: scale(12), gap: verticalScale(2) }}>
+                            <Text style={{ fontSize: moderateScale(16) }} className="font-extrabold text-slate-800">
+                                Cloud chat push (Blaze)
+                            </Text>
+                            <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500 font-medium">
+                                {chatPushNotificationsEnabled
+                                    ? 'Blaze push mode is enabled. Firebase billing plan is managed separately.'
+                                    : 'Spark mode: chat works, but server push notifications are off.'}
+                            </Text>
+                        </VStack>
+
+                        <Switch
+                            value={chatPushNotificationsEnabled}
+                            onValueChange={handleChatPushToggle}
+                            trackColor={{ false: '#CBD5E1', true: '#FFCC80' }}
+                            thumbColor={chatPushNotificationsEnabled ? '#E65100' : '#94A3B8'}
+                        />
+                    </HStack>
+                )}
 
                 {/* TOGGLE ROW SEPARATOR */}
                 <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
@@ -97,6 +205,7 @@ export default function SettingsScreen() {
                         thumbColor={showUserList ? '#E65100' : '#94A3B8'}
                     />
                 </HStack>
+
             </VStack>
         </ScreenContainer>
     );

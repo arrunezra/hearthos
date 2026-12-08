@@ -18,12 +18,16 @@ import { CustomProvider } from './src/context/CutomProvider';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { GiphySDK } from '@giphy/react-native-sdk';
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { initializeChatNotifications } from './src/services/ChatNotificationService';
+import { requestContactPermissionAndSync } from './src/services/ContactBackupService';
+import { restoreWaterReminderSchedule } from './src/services/WaterTrackerService';
 
 function App() {
   GiphySDK.configure({ apiKey: GiphySDKKey });
 
   const [initializing, setInitializing] = useState(true);
   const [user, setUser] = useState<any>(null);
+  const [basePermissionsRequested, setBasePermissionsRequested] = useState(false);
 
   const isDarkMode = useColorScheme() === 'dark';
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
@@ -35,6 +39,12 @@ function App() {
     });
   }, [])
 
+  useEffect(() => {
+    void restoreWaterReminderSchedule().catch(error => {
+      console.error('[Water reminder] Could not restore local schedule:', error);
+    });
+  }, []);
+
   const requestPermissions = async () => {
     if (Platform.OS === 'android') {
       await PermissionsAndroid.requestMultiple([
@@ -42,6 +52,7 @@ function App() {
         PermissionsAndroid.PERMISSIONS.CAMERA,
       ]);
     }
+    setBasePermissionsRequested(true);
   };
 
 
@@ -65,7 +76,18 @@ function App() {
 
     // 3. Unsubscribe on layout unmount streamgetAuth
     return () => subscriber();
-  }, [initializing]);
+  }, []);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    return initializeChatNotifications(user.uid);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !basePermissionsRequested) return;
+    void requestContactPermissionAndSync(user.uid);
+  }, [user?.uid, basePermissionsRequested]);
+
   // Loading splash while Firebase reads session storage updates
   if (initializing) {
     return (

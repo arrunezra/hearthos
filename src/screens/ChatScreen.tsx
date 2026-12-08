@@ -556,6 +556,8 @@ export default function ChatScreen({ route, navigation }: any) {
         const messageData: any = {
             text: textPayload,
             senderId: currentUser?.uid,
+            recipientId: targetUser.uid,
+            senderName: currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone',
             createdAt: serverTimestamp(),
             mediaUrl: currentMediaUrl,
             thumbUrl: currentThumbUrl,

@@ -18,6 +18,8 @@ import { AddStickerScreen } from "../screens/chat/AddStickerScreen";
 import { NotebookEntriesScreen } from "../screens/notes/NotebookEntriesScreen";
 import { AddEditNoteScreen } from "../screens/notes/AddEditNoteScreen";
 import { NoteDetailScreen } from "../screens/notes/NoteDetailScreen";
+import AdminExportUsersScreen from "../screens/AdminExportUsersScreen";
+import AdminNotificationHistoryScreen from "../screens/AdminNotificationHistoryScreen";
 
 const RootStack = createNativeStackNavigator();
 
@@ -39,6 +41,8 @@ export const RootNavigation = ({ currentUser }: any) => {
                     <RootStack.Screen name="ChatScreen" component={ChatScreen} />
                     <RootStack.Screen name="Settings" component={SettingsScreen} />
                     <RootStack.Screen name="VerifyList" component={VerifyListScreen} />
+                    <RootStack.Screen name="AdminExportUsers" component={AdminExportUsersScreen} />
+                    <RootStack.Screen name="AdminNotificationHistory" component={AdminNotificationHistoryScreen} />
                     <RootStack.Screen name="VerifyImage" component={VerifyImageScreen} />
                     <RootStack.Screen name="AlbumPhotosScreen" component={AlbumPhotosScreen} />
                     <RootStack.Screen name="GalleryView" component={GalleryViewScreen} />
