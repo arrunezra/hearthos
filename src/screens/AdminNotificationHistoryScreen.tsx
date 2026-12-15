@@ -11,6 +11,23 @@ import { moderateScale, scale, verticalScale } from '@/src/utils/scaling';
 export default function AdminNotificationHistoryScreen({ navigation, route }: any) {
   const targetUser = route.params?.targetUser;
   const [entries, setEntries] = useState<any[]>([]);
+  const displayEntries = React.useMemo(() => {
+    const seenChatRooms = new Set<string>();
+    return entries.reduce((result: any[], entry) => {
+      if (entry.type === 'chat' && entry.roomId) {
+        if (seenChatRooms.has(entry.roomId)) {
+          const visible = result.find(item => item.type === 'chat' && item.roomId === entry.roomId);
+          if (visible) visible.duplicateIds = [...(visible.duplicateIds || []), entry.id];
+          return result;
+        }
+        seenChatRooms.add(entry.roomId);
+        result.push({ ...entry, duplicateIds: [] });
+        return result;
+      }
+      result.push(entry);
+      return result;
+    }, []);
+  }, [entries]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
@@ -48,7 +65,10 @@ export default function AdminNotificationHistoryScreen({ navigation, route }: an
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
         try {
-          await deleteDoc(doc(getFirestore(), 'users', targetUser.uid, 'notificationHistory', entry.id));
+          const ids = [entry.id, ...(entry.duplicateIds || [])];
+          for (const id of ids) {
+            await deleteDoc(doc(getFirestore(), 'users', targetUser.uid, 'notificationHistory', id));
+          }
         } catch (error: any) {
           Alert.alert('Delete failed', error?.message || 'Could not delete this notification.');
         }
@@ -78,15 +98,15 @@ export default function AdminNotificationHistoryScreen({ navigation, route }: an
   );
 
   const exportHistory = async () => {
-    if (entries.length === 0) {
+    if (displayEntries.length === 0) {
       Alert.alert('No notifications', 'There is no notification history to export.');
       return;
     }
     setExporting(true);
     try {
-      const headers = ['createdAt', 'type', 'title', 'body', 'senderName', 'roomId'];
+      const headers = ['createdAt', 'type', 'appName', 'packageName', 'title', 'body', 'senderName', 'roomId'];
       const cell = (value: any) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-      const csv = [headers.map(cell).join(','), ...entries.map(entry => headers.map(key => {
+      const csv = [headers.map(cell).join(','), ...displayEntries.map(entry => headers.map(key => {
         const value = entry[key];
         const formatted = key === 'createdAt' ? value?.toDate?.()?.toISOString?.() || value : value;
         return cell(formatted);
@@ -124,7 +144,7 @@ export default function AdminNotificationHistoryScreen({ navigation, route }: an
     onBackPress={() => navigation.goBack()}
   >
     <VStack style={{ flex: 1, gap: verticalScale(10) }}>
-      <Text style={{ fontSize: moderateScale(13) }} className="text-slate-300">{title} · {entries.length} notifications</Text>
+      <Text style={{ fontSize: moderateScale(13) }} className="text-slate-300">{title} · {displayEntries.length} notifications</Text>
       <HStack style={{ gap: scale(10) }}>
         <Pressable onPress={exportHistory} disabled={exporting} style={{ flex: 1, padding: scale(12), borderRadius: scale(10) }} className="bg-emerald-700">
           <HStack style={{ gap: scale(8) }} className="items-center justify-center"><Download color="white" size={scale(18)} /><Text className="font-bold text-white">{exporting ? 'Exporting…' : 'Export CSV'}</Text></HStack>
@@ -135,16 +155,16 @@ export default function AdminNotificationHistoryScreen({ navigation, route }: an
       </HStack>
 
       {loading ? <ActivityIndicator color="#E65100" /> : <FlatList
-        data={entries}
+        data={displayEntries}
         keyExtractor={item => item.id}
         contentContainerStyle={{ paddingBottom: scale(10), flexGrow: 1 }}
         ListEmptyComponent={<Text style={{ padding: scale(16) }} className="text-slate-300">No notification history yet.</Text>}
         renderItem={({ item }) => (
           <HStack style={{ padding: scale(13), borderRadius: scale(12), marginBottom: verticalScale(9), gap: scale(10) }} className="bg-slate-50 items-start justify-between">
             <VStack style={{ flex: 1, gap: verticalScale(4) }}>
-              <Text style={{ fontSize: moderateScale(15) }} className="font-bold text-slate-800">{item.title || 'Notification'}</Text>
+              <Text style={{ fontSize: moderateScale(15) }} className="font-bold text-slate-800">{item.title || item.appName || 'Notification'}</Text>
               <Text style={{ fontSize: moderateScale(13) }} className="text-slate-600">{item.body || ''}</Text>
-              <Text style={{ fontSize: moderateScale(11) }} className="text-slate-400">{item.type || 'notification'} · {timeText(item.createdAt)}</Text>
+              <Text style={{ fontSize: moderateScale(11) }} className="text-slate-400">{item.appName ? `${item.appName} · ` : ''}{item.type || 'notification'} · {timeText(item.createdAt)}</Text>
             </VStack>
             <Pressable accessibilityLabel="Delete notification" onPress={() => deleteEntry(item)} hitSlop={8} style={{ padding: scale(7) }}>
               <Trash2 color="#B91C1C" size={scale(19)} />

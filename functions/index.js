@@ -24,7 +24,10 @@ async function sendToUserDevices(userId, notification, data, channelId) {
       ),
       android: {
         priority: 'high',
-        notification: { channelId },
+        notification: {
+          channelId,
+          ...(data.notificationTag ? { tag: String(data.notificationTag) } : {}),
+        },
       },
     });
     successCount += response.successCount;
@@ -46,10 +49,20 @@ async function sendToUserDevices(userId, notification, data, channelId) {
 }
 
 async function recordNotification(userId, type, title, body, metadata = {}) {
-  await getFirestore().collection('users').doc(userId)
-    .collection('notificationHistory').add({
-      type, title, body, createdAt: FieldValue.serverTimestamp(), ...metadata,
-    });
+  const history = getFirestore().collection('users').doc(userId)
+    .collection('notificationHistory');
+  const entry = {
+    type, title, body, createdAt: FieldValue.serverTimestamp(), ...metadata,
+  };
+
+  // Keep one rolling history row per chat room instead of one row per message.
+  if ((type === 'chat' && metadata.roomId) || (type === 'custom' && metadata.requestId)) {
+    const historyId = type === 'chat' ? `chat_${metadata.roomId}` : `custom_${metadata.requestId}`;
+    await history.doc(historyId).set(entry, { merge: true });
+    return;
+  }
+
+  await history.add(entry);
 }
 
 exports.notifyOnNewChatMessage = onDocumentCreated(
@@ -71,6 +84,13 @@ exports.notifyOnNewChatMessage = onDocumentCreated(
 
     const recipient = await db.collection('users').doc(recipientId).get();
     if (recipient.data()?.isMessageNotification !== true) return;
+    if (recipient.data()?.activeChatRoomId) {
+      logger.info('Skipping chat push because the recipient has a chat screen open.', {
+        roomId: event.params.roomId,
+        recipientId,
+      });
+      return;
+    }
 
     const senderName = String(message.senderName || 'Someone').slice(0, 80);
     // Keep the notification generic so the hidden-chat sender/content is not exposed.
@@ -84,6 +104,8 @@ exports.notifyOnNewChatMessage = onDocumentCreated(
       },
       {
         type: 'chat-message',
+        historyId: `chat_${event.params.roomId}`,
+        notificationTag: `hearthos_chat_${event.params.messageId}`,
         roomId: event.params.roomId,
         senderId,
         senderName,
@@ -102,6 +124,90 @@ exports.notifyOnNewChatMessage = onDocumentCreated(
       recipientId,
       successfulTokens: successCount,
     });
+  },
+);
+
+exports.sendAdminCustomPush = onDocumentCreated(
+  { document: 'adminPushRequests/{requestId}', timeoutSeconds: 300 },
+  async event => {
+    const requestRef = event.data?.ref;
+    const request = event.data?.data();
+    if (!requestRef || !request) return;
+
+    try {
+      const { createdBy, title, body, selectedUserIds } = request;
+      if (typeof createdBy !== 'string' || !Array.isArray(selectedUserIds) ||
+          selectedUserIds.length === 0 || selectedUserIds.length > 200 ||
+          typeof title !== 'string' || typeof body !== 'string') {
+        await requestRef.set({ status: 'failed', error: 'Invalid request.' }, { merge: true });
+        return;
+      }
+
+      const db = getFirestore();
+      const admin = await db.collection('users').doc(createdBy).get();
+      if (admin.data()?.role !== 'admin') {
+        await requestRef.set({ status: 'failed', error: 'Admin access required.' }, { merge: true });
+        return;
+      }
+
+      await requestRef.set({ status: 'sending' }, { merge: true });
+      let sentUsers = 0;
+      let sentDevices = 0;
+      let skippedOptOut = 0;
+      let failedUsers = 0;
+
+      for (const userId of [...new Set(selectedUserIds)]) {
+        try {
+          const profile = await db.collection('users').doc(userId).get();
+          if (!profile.exists || profile.data()?.role === 'admin' ||
+              profile.data()?.isMessageNotification !== true) {
+            skippedOptOut += 1;
+            continue;
+          }
+
+          const count = await sendToUserDevices(
+            userId,
+            { title: title.trim(), body: body.trim() },
+            {
+              type: 'custom-push',
+              historyId: `custom_${event.params.requestId}`,
+              notificationTag: `hearthos_custom_${event.params.requestId}`,
+              requestId: event.params.requestId,
+              recipientId: userId,
+            },
+            'chat-messages',
+          );
+          if (count > 0) {
+            sentUsers += 1;
+            sentDevices += count;
+            await recordNotification(userId, 'custom', title.trim(), body.trim(), {
+              requestId: event.params.requestId,
+            });
+          }
+        } catch (error) {
+          failedUsers += 1;
+          logger.error('Could not send admin custom push to user.', { userId, error });
+        }
+      }
+
+      await requestRef.set({
+        status: failedUsers > 0 ? 'partial' : 'complete',
+        sentUsers,
+        sentDevices,
+        skippedOptOut,
+        failedUsers,
+        completedAt: FieldValue.serverTimestamp(),
+        selectedUserIds: FieldValue.delete(),
+      }, { merge: true });
+    } catch (error) {
+      logger.error('Admin custom push request failed.', { requestId: event.params.requestId, error });
+      await requestRef.set({
+        status: 'failed',
+        error: 'The notification could not be processed.',
+        completedAt: FieldValue.serverTimestamp(),
+        selectedUserIds: FieldValue.delete(),
+      }, { merge: true });
+    }
   },
 );
 

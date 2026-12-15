@@ -18,6 +18,11 @@ import {
 } from '@react-native-firebase/firestore';
 
 const CHAT_CHANNEL_ID = 'chat-messages';
+let activeChatRoomId: string | null = null;
+
+export function setActiveChatRoom(roomId: string | null): void {
+    activeChatRoomId = roomId;
+}
 
 async function savePushToken(userId: string, token: string): Promise<void> {
     await setDoc(
@@ -83,14 +88,20 @@ export function initializeChatNotifications(userId: string): () => void {
                     ) return;
 
                     unsubscribeForegroundMessage = onMessage(messaging, async remoteMessage => {
-                        if (remoteMessage.data?.type !== 'chat-message' || !messageNotificationsEnabled) return;
+                        const notificationType = remoteMessage.data?.type;
+                        if (!messageNotificationsEnabled ||
+                            (notificationType !== 'chat-message' && notificationType !== 'custom-push')) return;
+                        if (notificationType === 'chat-message' && activeChatRoomId) return;
                         const senderName = remoteMessage.data?.senderName;
                         await notifee.displayNotification({
-                            title: remoteMessage.notification?.title || 'You have a new chat',
-                            body: remoteMessage.notification?.body || (senderName ? 'New message from ' + senderName : 'Open HearthOS to view your message.'),
+                            title: remoteMessage.notification?.title || (notificationType === 'chat-message' ? 'You have a new chat' : 'HearthOS'),
+                            body: remoteMessage.notification?.body || (notificationType === 'chat-message'
+                                ? (senderName ? 'New message from ' + senderName : 'Open HearthOS to view your message.')
+                                : 'You have a new notification.'),
                             data: remoteMessage.data,
                             android: {
                                 channelId: CHAT_CHANNEL_ID,
+                                ...(remoteMessage.data?.notificationTag ? { tag: remoteMessage.data.notificationTag } : {}),
                                 pressAction: { id: 'default' },
                             },
                         });

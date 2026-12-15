@@ -13,7 +13,7 @@ import { Progress, ProgressFilledTrack } from "@/components/ui/progress";
 import { Select, SelectBackdrop, SelectContent, SelectDragIndicator, SelectDragIndicatorWrapper, SelectIcon, SelectInput, SelectItem, SelectPortal, SelectTrigger } from "@/components/ui/select";
 import { Textarea, TextareaInput } from "@/components/ui/textarea";
 import { Toast, ToastDescription, ToastTitle, useToast } from "@/components/ui/toast";
-import { Menu, MenuItem, MenuItemLabel } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuItemLabel, MenuSeparator } from "@/components/ui/menu";
 import { Actionsheet, ActionsheetBackdrop, ActionsheetContent, ActionsheetDragIndicator, ActionsheetDragIndicatorWrapper, ActionsheetIcon, ActionsheetItem, ActionsheetItemText } from "@/components/ui/actionsheet";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogBody, AlertDialogContent, AlertDialogFooter, AlertDialogHeader } from "@/components/ui/alert-dialog";
 
@@ -94,6 +94,7 @@ export {
     Menu,
     MenuItem,
     MenuItemLabel,
+    MenuSeparator,
     ToastDescription,
     Textarea,
     TextareaInput,

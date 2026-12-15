@@ -81,6 +81,7 @@ async function scheduleHourlyWaterReminder(): Promise<void> {
             body: 'Take a moment to drink some water and log it in your tracker.',
             android: {
                 channelId: WATER_REMINDER_CHANNEL_ID,
+                tag: 'hourly-water-reminder',
                 pressAction: { id: 'default' },
             },
         },

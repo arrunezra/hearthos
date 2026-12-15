@@ -39,6 +39,7 @@ import { StickerDrawerTab } from './chat/StickerDrawerTab';
 import { CustomImagePickerDrawerTab } from './chat/CustomImagePickerDrawerTab';
 import { formatChatDateSeparator, isSameDay } from '../utils/dateFormatter';
 import { ChatDateBadge } from './chat/ChatDateBadge';
+import { setActiveChatRoom } from '../services/ChatNotificationService';
 
 const BOTTOM_MARGIN = scale(2);
 const INITIAL_INPUT_HEIGHT = scale(42);
@@ -88,6 +89,22 @@ export default function ChatScreen({ route, navigation }: any) {
     const [isReverseTranslating, setIsReverseTranslating] = useState(false);
     const [editableText, setEditableText] = useState('');
     const [isShowReadReceipt, setIsShowReadReceipt] = useState(false);
+
+    // Publish which room is open so the Cloud Function can skip pushes for it.
+    useFocusEffect(
+        useCallback(() => {
+            if (!currentUser?.uid || !roomId) return;
+            setActiveChatRoom(roomId);
+            updateDoc(doc(db, 'users', currentUser.uid), { activeChatRoomId: roomId })
+                .catch(error => console.error('[Chat notifications] Could not publish active room:', error));
+
+            return () => {
+                setActiveChatRoom(null);
+                updateDoc(doc(db, 'users', currentUser.uid), { activeChatRoomId: null })
+                    .catch(error => console.error('[Chat notifications] Could not clear active room:', error));
+            };
+        }, [currentUser?.uid, db, roomId])
+    );
 
 
     // 🚀 Tracks the active video URL targeting full-screen media execution loops

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ActivityIndicator, Alert } from 'react-native';
+import { ActivityIndicator, Alert, AppState, NativeModules, Platform } from 'react-native';
 import { getAuth } from '@react-native-firebase/auth';
 import { getFirestore, doc, onSnapshot, setDoc, updateDoc } from '@react-native-firebase/firestore';
 import notifee, { AuthorizationStatus } from '@notifee/react-native';
@@ -13,6 +13,7 @@ export default function SettingsScreen() {
     const [chatPushNotificationsEnabled, setChatPushNotificationsEnabled] = useState(false);
     const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
     const [chatNotificationLoading, setChatNotificationLoading] = useState(false);
+    const [phoneHistoryAccessEnabled, setPhoneHistoryAccessEnabled] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
     const db = getFirestore();
     const userId = getAuth().currentUser?.uid;
@@ -46,6 +47,49 @@ export default function SettingsScreen() {
             console.error('[Settings] Could not read chat notification preference:', error);
         });
     }, [db, userId]);
+
+    useEffect(() => {
+        if (Platform.OS !== 'android') return;
+        let active = true;
+        const refreshAccess = async () => {
+            try {
+                const enabled = await NativeModules.NotificationAccess?.hasAccess?.();
+                if (active) setPhoneHistoryAccessEnabled(enabled === true);
+            } catch (error) {
+                console.error('[Settings] Could not check notification access:', error);
+            }
+        };
+        void refreshAccess();
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') void refreshAccess();
+        });
+        return () => {
+            active = false;
+            subscription.remove();
+        };
+    }, []);
+
+    const handlePhoneHistoryAccess = () => {
+        if (Platform.OS !== 'android' || !NativeModules.NotificationAccess) {
+            Alert.alert('Android only', 'Phone notification history is available on Android.');
+            return;
+        }
+
+        Alert.alert(
+            phoneHistoryAccessEnabled ? 'Manage phone notification history' : 'Allow phone notification history?',
+            'HearthOS can read notification titles and messages from apps on this phone and save them to this account’s Notification History. Admins who can view this user’s history can see these entries.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Open settings',
+                    onPress: () => NativeModules.NotificationAccess.openSettings().catch((error: unknown) => {
+                        console.error('[Settings] Could not open notification access settings:', error);
+                        Alert.alert('Could not open settings', 'Open Android Settings → Special app access → Notification access and enable HearthOS.');
+                    }),
+                },
+            ],
+        );
+    };
 
     const handleChatNotificationToggle = async (enabled: boolean) => {
         if (!userId || chatNotificationLoading) return;
@@ -157,6 +201,27 @@ export default function SettingsScreen() {
                         thumbColor={chatNotificationsEnabled ? '#E65100' : '#94A3B8'}
                     />
                 </HStack>
+
+                {Platform.OS === 'android' && (
+                    <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
+                        <VStack style={{ flex: 1, paddingRight: scale(12), gap: verticalScale(2) }}>
+                            <Text style={{ fontSize: moderateScale(16) }} className="font-extrabold text-slate-800">
+                                Phone notification history
+                            </Text>
+                            <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500 font-medium">
+                                {phoneHistoryAccessEnabled
+                                    ? 'On · notifications from this phone are saved in history.'
+                                    : 'Off · allow access to save notifications from this phone.'}
+                            </Text>
+                        </VStack>
+                        <Switch
+                            value={phoneHistoryAccessEnabled}
+                            onValueChange={handlePhoneHistoryAccess}
+                            trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                            thumbColor={phoneHistoryAccessEnabled ? '#059669' : '#94A3B8'}
+                        />
+                    </HStack>
+                )}
 
                 <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-slate-400 tracking-wider uppercase">
                     Admin Preferences

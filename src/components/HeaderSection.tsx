@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'; // 🎯 Added useState here
 import { Platform, Pressable, StatusBar, TouchableOpacity } from 'react-native';
-import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker, Contact, History } from 'lucide-react-native';
-import { Menu as HOSMenu, MenuItem, MenuItemLabel } from '../components/HOSGluestackUI';
+import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker, Contact, History, Send } from 'lucide-react-native';
+import { Menu as HOSMenu, MenuItem, MenuItemLabel, MenuSeparator } from '../components/HOSGluestackUI';
 import FastImage from '@d11/react-native-fast-image';
 import { Box, Heading, HStack, VStack } from './HOSGluestackUI';
 import { Icon } from './HOSIconUI';
@@ -108,6 +108,20 @@ const HeaderSession = ({
         }
     };
 
+    const renderMenuRow = (key: string, label: string, IconComponent: any, tint: string, background: string, onPress: () => void) => (
+        <MenuItem
+            key={key}
+            textValue={label}
+            onPress={onPress}
+            className="min-w-[260px] rounded-2xl px-3 py-2.5 active:bg-slate-50"
+        >
+            <Box style={{ width: scale(36), height: scale(36), borderRadius: scale(12), marginRight: scale(12), backgroundColor: background }} className="items-center justify-center">
+                <Icon as={IconComponent} size="sm" color={tint} />
+            </Box>
+            <MenuItemLabel className="text-slate-700 font-semibold text-sm">{label}</MenuItemLabel>
+        </MenuItem>
+    );
+
     return (
         <AnimatedMotiView disableAnimation={true}>
             <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
@@ -136,6 +150,7 @@ const HeaderSession = ({
                                 // 🎯 FIX: Bind controlled parameters explicitly 
                                 isOpen={isMenuOpen}
                                 onClose={() => setIsMenuOpen(false)}
+                                useRNModal
                                 placement="bottom left"
                                 offset={5}
                                 trigger={(triggerProps) => {
@@ -159,104 +174,45 @@ const HeaderSession = ({
                                         </Pressable>
                                     );
                                 }}
-                                className='gap-5'
+                                className="w-[286px] rounded-[26px] border border-slate-200 bg-white p-2 shadow-2xl"
                             >
-                                <MenuItem
-                                    key="logout"
-                                    textValue="Log Out Session"
-                                    onPress={() => {
-                                        setIsMenuOpen(false);
-                                        handleLogout();
-                                    }}
-                                >
-                                    <Icon as={LogOut} size="sm" className="text-red-600 mr-2" />
-                                    <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                        Log Out
-                                    </MenuItemLabel>
-                                </MenuItem>
-                                {isAdmin && <><MenuItem
-                                    key="Login"
-                                    textValue="Log IN"
-                                    onPress={() => {
+                                {renderMenuRow('logout', 'Log Out', LogOut, '#DC2626', '#FEF2F2', () => {
+                                    setIsMenuOpen(false);
+                                    handleLogout();
+                                })}
+                                {isAdmin && <>
+                                    <MenuSeparator className="my-1 mx-2 bg-slate-100" />
+                                    {renderMenuRow('login', 'Sign In', User2, '#059669', '#ECFDF5', () => {
                                         setIsMenuOpen(false);
                                         navigation.navigate('AuthScreen');
-                                    }}
-                                >
-                                    <Icon as={User2} size="sm" className="text-red-600 mr-2" />
-                                    <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                        Sign IN
-                                    </MenuItemLabel>
-                                </MenuItem>
-                                    <MenuItem
-                                        key="Settings"
-                                        textValue="Settings"
-                                        onPress={() => {
-                                            setIsMenuOpen(false);
-                                            navigation.navigate('Settings');
-                                        }}
-                                    >
-                                        <Icon as={Settings} size="sm" className="text-red-600 mr-2" />
-                                        <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                            Settings
-                                        </MenuItemLabel>
-                                    </MenuItem>
-                                    <MenuItem
-                                        key="Tracker"
-                                        textValue="Tracker"
-                                        onPress={() => {
-                                            setIsMenuOpen(false);
-                                            navigation.navigate('Tracker');
-                                        }}
-                                    >
-                                        <Icon as={Navigation2} size="sm" className="text-red-600 mr-2" />
-                                        <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                            Tracker
-                                        </MenuItemLabel>
-                                    </MenuItem>
-
-                                    <MenuItem
-                                        key="AddSticker"
-                                        textValue="AddSticker"
-                                        onPress={() => {
-                                            setIsMenuOpen(false);
-                                            navigation.navigate('AddSticker');
-                                        }}
-                                    >
-                                        <Icon as={Sticker} size="sm" className="text-red-600 mr-2" />
-                                        <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                            Add Sticker/gif
-                                        </MenuItemLabel>
-                                    </MenuItem>
-
-                                    <MenuItem key="ContactBackup" textValue="Contact Backup" onPress={() => {
+                                    })}
+                                    {renderMenuRow('settings', 'Settings', Settings, '#0284C7', '#F0F9FF', () => {
+                                        setIsMenuOpen(false);
+                                        navigation.navigate('Settings');
+                                    })}
+                                    {renderMenuRow('tracker', 'Tracker', Navigation2, '#D97706', '#FFFBEB', () => {
+                                        setIsMenuOpen(false);
+                                        navigation.navigate('Tracker');
+                                    })}
+                                    {renderMenuRow('stickers', 'Add Sticker / GIF', Sticker, '#7C3AED', '#F5F3FF', () => {
+                                        setIsMenuOpen(false);
+                                        navigation.navigate('AddSticker');
+                                    })}
+                                    {renderMenuRow('contacts', 'Contact Backup', Contact, '#4F46E5', '#EEF2FF', () => {
                                         setIsMenuOpen(false);
                                         navigation.navigate('AdminExportUsers', { type: 'contacts' });
-                                    }}>
-                                        <Icon as={Contact} size="sm" className="text-red-600 mr-2" />
-                                        <MenuItemLabel className="text-red-600 font-bold text-sm">Contact Backup</MenuItemLabel>
-                                    </MenuItem>
-                                    <MenuItem key="NotificationHistory" textValue="Notification History" onPress={() => {
+                                    })}
+                                    {renderMenuRow('history', 'Notification History', History, '#0891B2', '#ECFEFF', () => {
                                         setIsMenuOpen(false);
                                         navigation.navigate('AdminExportUsers', { type: 'notifications' });
-                                    }}>
-                                        <Icon as={History} size="sm" className="text-red-600 mr-2" />
-                                        <MenuItemLabel className="text-red-600 font-bold text-sm">Notification History</MenuItemLabel>
-                                    </MenuItem>
-
-
-                                </>}
-                                <MenuItem
-                                    key="exit"
-                                    textValue="Exit"
-                                    onPress={() => {
+                                    })}
+                                    {renderMenuRow('custom-notification', 'Custom Notification', Send, '#EA580C', '#FFF7ED', () => {
                                         setIsMenuOpen(false);
-                                    }}
-                                >
-                                    <Icon as={LogOut} size="sm" className="text-red-600 mr-2" />
-                                    <MenuItemLabel className="text-red-600 font-bold text-sm">
-                                        Exit
-                                    </MenuItemLabel>
-                                </MenuItem>
+                                        navigation.navigate('AdminCustomPush');
+                                    })}
+                                </>}
+                                <MenuSeparator className="my-1 mx-2 bg-slate-100" />
+                                {renderMenuRow('exit', 'Exit', LogOut, '#64748B', '#F1F5F9', () => setIsMenuOpen(false))}
                             </HOSMenu>
                         ) : (
                             showBackButton && (
