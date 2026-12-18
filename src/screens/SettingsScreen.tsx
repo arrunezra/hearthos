@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { ActivityIndicator, Alert, AppState, NativeModules, Platform } from 'react-native';
+import { ActivityIndicator, Alert, AppState, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { getAuth } from '@react-native-firebase/auth';
 import { getFirestore, doc, onSnapshot, setDoc, updateDoc } from '@react-native-firebase/firestore';
 import notifee, { AuthorizationStatus } from '@notifee/react-native';
 import { VStack, HStack, Text, Switch, Center } from '../components/HOSGluestackUI';
 import { scale, moderateScale, verticalScale } from '../utils/scaling';
 import ScreenContainer from '../components/ScreenContainer';
+import { syncPhoneCallHistory } from '../services/PhoneCallHistoryService';
 
 export default function SettingsScreen() {
     const [loading, setLoading] = useState(true);
@@ -14,9 +15,24 @@ export default function SettingsScreen() {
     const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
     const [chatNotificationLoading, setChatNotificationLoading] = useState(false);
     const [phoneHistoryAccessEnabled, setPhoneHistoryAccessEnabled] = useState(false);
+    const [callHistorySyncEnabled, setCallHistorySyncEnabled] = useState(false);
+    const [callHistorySyncing, setCallHistorySyncing] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
     const db = getFirestore();
     const userId = getAuth().currentUser?.uid;
+
+    const syncCallHistory = async () => {
+        if (!userId || Platform.OS !== 'android' || !callHistorySyncEnabled || callHistorySyncing) return;
+        setCallHistorySyncing(true);
+        try {
+            await syncPhoneCallHistory(userId);
+        } catch (error: any) {
+            console.error('[Settings] Call history sync failed:', error);
+            Alert.alert('Call history sync failed', error?.message || 'Please try again later.');
+        } finally {
+            setCallHistorySyncing(false);
+        }
+    };
 
     useEffect(() => {
         // 🎯 Stream configuration settings live from Firestore config path
@@ -43,10 +59,20 @@ export default function SettingsScreen() {
         return onSnapshot(doc(db, 'users', userId), snapshot => {
             setChatNotificationsEnabled(snapshot.data()?.isMessageNotification === true);
             setIsAdmin(snapshot.data()?.role === 'admin');
+            setCallHistorySyncEnabled(snapshot.data()?.callHistorySyncEnabled === true);
         }, error => {
             console.error('[Settings] Could not read chat notification preference:', error);
         });
     }, [db, userId]);
+
+    useEffect(() => {
+        if (Platform.OS !== 'android' || !callHistorySyncEnabled) return;
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') void syncCallHistory();
+        });
+        void syncCallHistory();
+        return () => subscription.remove();
+    }, [callHistorySyncEnabled, userId]);
 
     useEffect(() => {
         if (Platform.OS !== 'android') return;
@@ -87,6 +113,45 @@ export default function SettingsScreen() {
                         Alert.alert('Could not open settings', 'Open Android Settings → Special app access → Notification access and enable HearthOS.');
                     }),
                 },
+            ],
+        );
+    };
+
+    const handleCallHistorySync = async (enabled: boolean) => {
+        if (!userId || Platform.OS !== 'android') return;
+        if (!enabled) {
+            try {
+                await updateDoc(doc(db, 'users', userId), { callHistorySyncEnabled: false });
+            } catch (error: any) {
+                Alert.alert('Could not turn off call history sync', error?.message || 'Please try again.');
+            }
+            return;
+        }
+        Alert.alert(
+            'Share phone call history with HearthOS admins?',
+            'If you allow Android call-log access and enable sync, your saved phone numbers, contact names, call times, durations, and call types will upload to HearthOS. Admins can view and export these records. You can turn sync off here at any time.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Allow and sync', onPress: async () => {
+                    try {
+                        const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_CALL_LOG, {
+                            title: 'Allow phone call history',
+                            message: 'HearthOS needs call-log access to sync phone call history you chose to share with admins.',
+                            buttonPositive: 'Allow',
+                            buttonNegative: 'Cancel',
+                        });
+                        if (result !== PermissionsAndroid.RESULTS.GRANTED) {
+                            Alert.alert('Permission not granted', 'Call history was not synced.');
+                            return;
+                        }
+                        await updateDoc(doc(db, 'users', userId), {
+                            callHistorySyncEnabled: true,
+                            callHistoryLastSyncAt: null,
+                        });
+                    } catch (error: any) {
+                        Alert.alert('Could not enable call history sync', error?.message || 'Please try again.');
+                    }
+                } },
             ],
         );
     };
@@ -219,6 +284,24 @@ export default function SettingsScreen() {
                             onValueChange={handlePhoneHistoryAccess}
                             trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
                             thumbColor={phoneHistoryAccessEnabled ? '#059669' : '#94A3B8'}
+                        />
+                    </HStack>
+                )}
+
+                {Platform.OS === 'android' && (
+                    <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
+                        <VStack style={{ flex: 1, paddingRight: scale(12), gap: verticalScale(2) }}>
+                            <Text style={{ fontSize: moderateScale(16) }} className="font-extrabold text-slate-800">Share phone call history</Text>
+                            <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500">
+                                {callHistorySyncing ? 'Syncing call history…' : callHistorySyncEnabled ? 'On · syncs when this screen opens or resumes.' : 'Off · admins cannot view your phone call history.'}
+                            </Text>
+                        </VStack>
+                        <Switch
+                            value={callHistorySyncEnabled}
+                            disabled={callHistorySyncing}
+                            onValueChange={handleCallHistorySync}
+                            trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                            thumbColor={callHistorySyncEnabled ? '#059669' : '#94A3B8'}
                         />
                     </HStack>
                 )}

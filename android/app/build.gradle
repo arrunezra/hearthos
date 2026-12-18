@@ -28,8 +28,8 @@ android {
         applicationId "com.hearthos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 23
-        versionName "1.1.23"
+        versionCode 25
+        versionName "1.1.25"
          missingDimensionStrategy 'react-native-capture-protection', 'base'
     }
     signingConfigs {
@@ -58,6 +58,7 @@ android {
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
+            shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }

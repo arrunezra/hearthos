@@ -8,6 +8,7 @@ import {
     onMessage,
     onTokenRefresh,
 } from '@react-native-firebase/messaging';
+import { getAuth } from '@react-native-firebase/auth';
 import {
     arrayRemove,
     arrayUnion,
@@ -18,7 +19,9 @@ import {
 } from '@react-native-firebase/firestore';
 
 const CHAT_CHANNEL_ID = 'chat-messages';
+const INCOMING_CALL_CHANNEL_ID = 'incoming-calls';
 let activeChatRoomId: string | null = null;
+const registeredTokens = new Map<string, string>();
 
 export function setActiveChatRoom(roomId: string | null): void {
     activeChatRoomId = roomId;
@@ -40,6 +43,13 @@ async function removePushToken(userId: string, token: string): Promise<void> {
     );
 }
 
+export async function unregisterChatNotificationToken(userId: string): Promise<void> {
+    const token = registeredTokens.get(userId);
+    if (!token) return;
+    await removePushToken(userId, token);
+    registeredTokens.delete(userId);
+}
+
 export function initializeChatNotifications(userId: string): () => void {
     const messaging = getMessaging();
     let disposed = false;
@@ -55,6 +65,7 @@ export function initializeChatNotifications(userId: string): () => void {
         }
         await savePushToken(userId, token);
         activeToken = token;
+        registeredTokens.set(userId, token);
     };
 
     void notifee.createChannel({
@@ -63,6 +74,15 @@ export function initializeChatNotifications(userId: string): () => void {
         importance: AndroidImportance.HIGH,
     }).catch(error => {
         console.error('[Notifications] Could not create Android channels:', error);
+    });
+    void notifee.createChannel({
+        id: INCOMING_CALL_CHANNEL_ID,
+        name: 'Incoming calls',
+        importance: AndroidImportance.HIGH,
+        vibration: true,
+        vibrationPattern: [250, 250, 500, 500],
+    }).catch(error => {
+        console.error('[Notifications] Could not create incoming call channel:', error);
     });
 
     const unsubscribeUser = onSnapshot(
@@ -101,7 +121,9 @@ export function initializeChatNotifications(userId: string): () => void {
                             data: remoteMessage.data,
                             android: {
                                 channelId: CHAT_CHANNEL_ID,
-                                ...(remoteMessage.data?.notificationTag ? { tag: remoteMessage.data.notificationTag } : {}),
+                                ...(typeof remoteMessage.data?.notificationTag === 'string'
+                                    ? { tag: remoteMessage.data.notificationTag }
+                                    : {}),
                                 pressAction: { id: 'default' },
                             },
                         });
@@ -137,10 +159,16 @@ export function initializeChatNotifications(userId: string): () => void {
         unsubscribeUser();
         unsubscribeForegroundMessage?.();
         unsubscribeTokenRefresh?.();
-        if (activeToken) {
-            void removePushToken(userId, activeToken).catch(error => {
-                console.error('[Chat notifications] Could not remove signed-out device token:', error);
+        if (activeToken && getAuth().currentUser?.uid === userId) {
+            void removePushToken(userId, activeToken).then(() => {
+                registeredTokens.delete(userId);
+            }).catch(error => {
+                console.warn('[Chat notifications] Token cleanup will be retried on next sign-in:', error);
             });
+        } else if (getAuth().currentUser?.uid !== userId) {
+            // Auth has already changed; Firestore rules correctly reject owner-only writes now.
+            // Logout removes the token before signing out whenever network access is available.
+            registeredTokens.delete(userId);
         }
     };
 }

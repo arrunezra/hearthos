@@ -8,7 +8,7 @@ import { ChevronRight, User } from 'lucide-react-native';
 import { moderateScale, scale, verticalScale } from '@/src/utils/scaling';
 import ScreenContainer from '@/src/components/ScreenContainer';
 
-type ExportType = 'contacts' | 'notifications';
+type ExportType = 'contacts' | 'notifications' | 'phoneCalls';
 
 export default function AdminExportUsersScreen({ navigation, route }: any) {
   const type = route.params?.type as ExportType;
@@ -33,11 +33,15 @@ export default function AdminExportUsersScreen({ navigation, route }: any) {
       } finally { if (active) setLoading(false); }
     })();
     return () => { active = false; };
-  }, []);
+  }, [type]);
 
   const exportUser = async (user: any) => {
     if (type === 'notifications') {
       navigation.navigate('AdminNotificationHistory', { targetUser: user });
+      return;
+    }
+    if (type === 'phoneCalls') {
+      navigation.navigate('AdminPhoneCallHistory', { targetUser: user });
       return;
     }
     if (type === 'contacts' && user.contactBackupEnabled !== true) {
@@ -77,11 +81,11 @@ export default function AdminExportUsersScreen({ navigation, route }: any) {
     } finally { setExportingUid(null); }
   };
 
-  const title = type === 'contacts' ? 'Contact Backup' : 'Notification History';
-  return <ScreenContainer showHeader headerTitle={title} headerTheme="green" role="admin" scrollable={false}>
+  const title = type === 'contacts' ? 'Contact Backup' : type === 'phoneCalls' ? 'Phone Call History' : 'Notification History';
+  return <ScreenContainer showHeader headerTitle={title} headerTheme="green" role="admin" scrollable={false} backgroundColor="#022C22">
     {loading ? <ActivityIndicator color="#E65100" /> : <FlatList
       data={users} keyExtractor={item => item.uid} contentContainerStyle={{ paddingVertical: scale(8) }}
-      ListEmptyComponent={<Text className="text-white">No users found.</Text>}
+      ListEmptyComponent={<Text style={{ padding: scale(18), fontSize: moderateScale(14) }} className="text-white">No users found.</Text>}
       renderItem={({ item }) => <TouchableOpacity onPress={() => exportUser(item)} disabled={!!exportingUid}
         style={{ padding: scale(14), borderRadius: scale(12), marginBottom: verticalScale(10) }} className="bg-slate-50">
         <HStack className="items-center justify-between">

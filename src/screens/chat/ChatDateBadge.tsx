@@ -3,10 +3,11 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Box, Text, Center } from '@/src/components/HOSGluestackUI';
 import { scale, moderateScale, verticalScale } from '@/src/utils/scaling';
+import type { ChatDateBadgeProps } from '@/src/utils/varaiable';
  
 
 
-export const ChatDateBadge = React.memo(({ dateString  }) => {
+export const ChatDateBadge = React.memo(({ dateString }: ChatDateBadgeProps) => {
     if (!dateString || !dateString.trim()) return null;
     return (
         <Center style={styles.container}>

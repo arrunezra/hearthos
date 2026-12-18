@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { CameraRoll, type Album } from '@react-native-camera-roll/camera-roll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, Folder } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Folder } from 'lucide-react-native';
 
 // System Layout Frame Nodes
 import { Box, Text, HStack, VStack, Center } from '@/src/components/HOSGluestackUI';
@@ -117,6 +117,9 @@ export default function GalleryViewScreen({ navigation }: any) {
     return (
         <Box style={{ flex: 1, backgroundColor: '#022C22' }}>
             <HStack style={styles.headerBar}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <ChevronLeft color="white" size={moderateScale(22)} />
+                </TouchableOpacity>
                 <Text style={styles.headerTitle}>Device Albums</Text>
                 <Folder color="white" size={moderateScale(20)} />
             </HStack>
@@ -173,6 +176,7 @@ export default function GalleryViewScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
     headerBar: { height: verticalScale(56), paddingHorizontal: scale(16), justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#033F30', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+    backButton: { width: scale(32), height: scale(36), justifyContent: 'center' },
     headerTitle: { color: 'white', fontSize: moderateScale(16), fontWeight: 'bold' },
     loadingText: { color: '#94A3B8', marginTop: verticalScale(12), fontSize: moderateScale(13) },
     listContainer: { padding: scale(12) },

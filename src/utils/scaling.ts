@@ -1,7 +1,7 @@
 // src/utils/scaling.ts
 import { Dimensions } from 'react-native';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // Guideline sizes are based on standard design specs (e.g., iPhone 11/X baseline width)
 const guidelineBaseWidth = 375;
@@ -11,7 +11,9 @@ const guidelineBaseHeight = 812;
  * Scales a size horizontally based on device width.
  * Best for: Widths, padding, margins, icon sizes.
  */
-export const scale = (size: number) => (SCREEN_WIDTH / guidelineBaseWidth) * size;
+// Read width at call time so components that rerender when the window changes
+// (rotation, foldables, or Android split screen) recalculate their measurements.
+export const scale = (size: number) => (Dimensions.get('window').width / guidelineBaseWidth) * size;
 
 /**
  * Scales a size vertically based on device height.

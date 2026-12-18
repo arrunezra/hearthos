@@ -192,7 +192,7 @@ export default function CalculatorScreen() {
     // 🚀 New Method: Hard Reset everything to initial states
     const resetAll = () => {
         setItems([]);
-        setPricePerKg('');
+        setPricePerKg(''); 
         setWeight('');
         setSampleWeight('');
         setSamplePrice('');
@@ -223,22 +223,7 @@ export default function CalculatorScreen() {
             console.error("Navigation pipeline crash: ", error);
         }
     }
-
-    const openAdminExportPicker = async () => {
-        const currentUser = getAuth().currentUser;
-        if (!currentUser) return;
-        try {
-            const profile = await getDoc(doc(getFirestore(), 'users', currentUser.uid));
-            if (profile.data()?.role !== 'admin') return;
-            Alert.alert('Admin Export', 'Choose the data to export for a user.', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Contact Backup', onPress: () => navigation.navigate('AdminExportUsers', { type: 'contacts' }) },
-                { text: 'Notification History', onPress: () => navigation.navigate('AdminExportUsers', { type: 'notifications' }) },
-            ]);
-        } catch (error) {
-            console.error('Admin export check failed:', error);
-        }
-    };
+ 
     // Administrative Secret Long Press Telemetry Action
     const handleSecretLongPress = async () => {
         const currentUser = getAuth().currentUser;
@@ -451,7 +436,7 @@ export default function CalculatorScreen() {
 
 
     return (
-        <ScreenContainer showLogo={true} showHeader={true} showRightIcon={false} showBackButton={false}
+        <ScreenContainer showLogo={true} showHeader={true} showRightIcon={true} showBackButton={false}
             headerTitle="KG Price Tool" headerTheme="green" scrollable={true} role={role} backgroundColor='#043125ff'>
             <VStack style={{ marginTop: verticalScale(8), paddingHorizontal: scale(16), gap: verticalScale(24) }} className="w-full max-w-sm mx-auto">
 
@@ -630,7 +615,7 @@ export default function CalculatorScreen() {
                                 </Input>
                             </VStack>
                             <VStack style={{ flex: 1, gap: verticalScale(6) }}>
-                                <Pressable delayLongPress={800} onLongPress={openAdminExportPicker}>
+                                <Pressable delayLongPress={800} onLongPress={() => showAdminPanel('verifyImage')}>
                                     <Text style={{ fontSize: moderateScale(11) }} className="font-bold text-slate-500 uppercase tracking-wider">
                                         Sample Price (₹)
                                     </Text>

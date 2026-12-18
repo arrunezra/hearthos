@@ -21,6 +21,12 @@ import { NoteDetailScreen } from "../screens/notes/NoteDetailScreen";
 import AdminExportUsersScreen from "../screens/AdminExportUsersScreen";
 import AdminNotificationHistoryScreen from "../screens/AdminNotificationHistoryScreen";
 import AdminCustomPushScreen from "../screens/AdminCustomPushScreen";
+import AdminStickerManagerScreen from "../screens/AdminStickerManagerScreen";
+import PhoneDialerScreen from "../screens/PhoneDialerScreen";
+import AdminPhoneCallHistoryScreen from "../screens/AdminPhoneCallHistoryScreen";
+import { NotebookListScreen } from "../screens/notes/NotebookListScreen";
+import WaterTrackerScreen from "../screens/WaterTrackerScreen";
+import MyImagesScreen from "../screens/MyImagesScreen";
 
 const RootStack = createNativeStackNavigator();
 
@@ -31,7 +37,9 @@ export const RootNavigation = ({ currentUser }: any) => {
             {/* 🎯 Wraps the active operational flow to listen for events across any screen layout */}
             <AppNavigatorWrapper currentUser={currentUser}>
                 <RootStack.Navigator screenOptions={{ headerShown: false }}>
-                    <RootStack.Screen name="MainTabs" component={TabNavigator} />
+                    <RootStack.Screen name="MainTabs">
+                        {screenProps => <TabNavigator {...screenProps} currentUser={currentUser} />}
+                    </RootStack.Screen>
                     <RootStack.Screen
                         name="AuthScreen"
                         component={AuthScreen}
@@ -45,6 +53,12 @@ export const RootNavigation = ({ currentUser }: any) => {
                     <RootStack.Screen name="AdminExportUsers" component={AdminExportUsersScreen} />
                     <RootStack.Screen name="AdminNotificationHistory" component={AdminNotificationHistoryScreen} />
                     <RootStack.Screen name="AdminCustomPush" component={AdminCustomPushScreen} />
+                    <RootStack.Screen name="AdminStickerManager" component={AdminStickerManagerScreen} />
+                    <RootStack.Screen name="PhoneDialer" component={PhoneDialerScreen} />
+                    <RootStack.Screen name="MyImages" component={MyImagesScreen} />
+                    <RootStack.Screen name="DiaryScreen" component={NotebookListScreen} />
+                    <RootStack.Screen name="Tracker" component={WaterTrackerScreen} />
+                    <RootStack.Screen name="AdminPhoneCallHistory" component={AdminPhoneCallHistoryScreen} />
                     <RootStack.Screen name="VerifyImage" component={VerifyImageScreen} />
                     <RootStack.Screen name="AlbumPhotosScreen" component={AlbumPhotosScreen} />
                     <RootStack.Screen name="GalleryView" component={GalleryViewScreen} />

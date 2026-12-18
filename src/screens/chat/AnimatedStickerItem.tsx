@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Text } from 'react-native';
 import LottieView from 'lottie-react-native';
 import { Box } from '@/src/components/HOSGluestackUI'; // Adjust import
-import { scale, moderateScale, verticalScale } from '@/src/utils/scaling';
+import { scale, moderateScale } from '@/src/utils/scaling';
 import { checkEmojiOnlyString, resolveLottieSource } from '@/src/utils/tools';
 import FastImage from '@d11/react-native-fast-image';
 
@@ -10,22 +10,23 @@ interface AnimatedStickerItemProps {
     mediaUrl: any; // 🚀 Use 'any' to support both require() numbers & remote string URIs
     mediaType?: string;
     originalEmojiText?: string;
-    timeString: string;
     isMe: boolean;
     playKey?: number;
+    maxSize?: number;
 }
 
 export const AnimatedStickerItem = ({
     mediaUrl,
     originalEmojiText = '',
-    timeString,
     isMe,
     playKey = 0,
-    mediaType = ""
+    mediaType = "",
+    maxSize
 }: AnimatedStickerItemProps) => {
     const [hasFinishedPlaying, setHasFinishedPlaying] = useState(false);
     const lottieRef = useRef<LottieView>(null);
     const isLottie = mediaType === 'sticker/lottie' || mediaType === 'application/json' || (typeof mediaUrl === 'string' && mediaUrl.endsWith('.json'));
+    const stickerSize = Math.min(scale(isLottie ? 70 : 140), maxSize ?? Number.POSITIVE_INFINITY);
     // 🚀 Only trigger 5-second fallback for local emoji stickers (when originalEmoji exists)
     const isEmojiConversion = !!originalEmojiText && mediaType == 'sticker/lottie';
     // console.log('isEmojiConversion', isEmojiConversion, originalEmojiText, mediaType, isLottie, mediaUrl);
@@ -97,16 +98,6 @@ export const AnimatedStickerItem = ({
                 >
                     {originalEmojiText}
                 </Text>
-                <Text
-                    style={{
-                        fontSize: moderateScale(10),
-                        color: '#94A3B8',
-                        marginTop: verticalScale(4),
-                        alignSelf: isMe ? 'flex-end' : 'flex-start',
-                    }}
-                >
-                    {timeString}
-                </Text>
             </Box>
         );
     }
@@ -119,8 +110,8 @@ export const AnimatedStickerItem = ({
         <Box
             style={{
                 position: 'relative',
-                width: isLottie ? scale(70) : scale(140),
-                height: isLottie ? scale(70) : scale(140),
+                width: stickerSize,
+                height: stickerSize,
                 alignSelf: isMe ? 'flex-end' : 'flex-start',
                 marginHorizontal: scale(8),
                 backgroundColor: 'transparent',
@@ -147,19 +138,6 @@ export const AnimatedStickerItem = ({
                     resizeMode={FastImage.resizeMode.contain}
                 />
             )}
-
-            {/* 🚀 Restored Floating Time Stamp so time is visible during Lottie playback */}
-            <Text
-                style={{
-                    position: 'absolute',
-                    bottom: -verticalScale(12),
-                    right: 0,
-                    fontSize: moderateScale(9),
-                    color: '#94A3B8',
-                }}
-            >
-                {timeString}
-            </Text>
         </Box>
     );
 };

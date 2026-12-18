@@ -1,15 +1,17 @@
 // src/navigation/AppNavigator.tsx
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Calculator, Radar, MessageCircle, Wallet, NotebookIcon, BookCheck, Image, Droplets } from 'lucide-react-native';
+import { Calculator, BookCheck, Droplets, MessageCircle, PhoneCall } from 'lucide-react-native';
+import { getAuth } from '@react-native-firebase/auth';
+import { doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import CalculatorScreen from '../screens/CalculatorScreen';
-import { verticalScale } from '../utils/scaling';
-import ChatTab from '../screens/ChatTab';
-import GalleryViewScreen from '../screens/Gallery/GalleryViewScreen';
-import NotesScreen from '../screens/notes/NotesScreen';
 import NotesSummaryScreen from '../screens/notes/NotesSummaryScreen';
-import { NotebookListScreen } from '../screens/notes/NotebookListScreen';
 import WaterTrackerScreen from '../screens/WaterTrackerScreen';
+import UserCallHistoryTab from '../screens/UserCallHistoryTab';
+import AdminCallHistoryTab from '../screens/AdminCallHistoryTab';
+import DirectChatTab from '../screens/DirectChatTab';
+import UserListScreen from '../screens/chat/UserListScreen';
+import { verticalScale } from '../utils/scaling';
 // import CalculatorScreen from '../screens/CalculatorScreen';
 // import TrackerScreen from '../screens/TrackerScreen';
 // import { Calculator, Radar, Wallet } from '../components/HOSIconUI';
@@ -19,7 +21,47 @@ import WaterTrackerScreen from '../screens/WaterTrackerScreen';
 // import { MessageCircle } from 'lucide-react-native';
 
 const Tab = createBottomTabNavigator();
-export function TabNavigator() {
+
+export function TabNavigator({ currentUser: appUser }: any) {
+    const authUser = appUser || getAuth().currentUser;
+    const uid = authUser?.uid;
+    const [accountRole, setAccountRole] = useState<'user' | 'admin' | null>(null);
+
+    useEffect(() => {
+        setAccountRole(null);
+        if (!uid || !authUser) {
+            return;
+        }
+
+        let active = true;
+        let unsubscribe: (() => void) | undefined;
+
+        void authUser.getIdToken().then(() => {
+            if (!active) return;
+            unsubscribe = onSnapshot(doc(getFirestore(), 'users', uid), snapshot => {
+                if (!snapshot) return;
+                const role = snapshot.data()?.role;
+                setAccountRole(role === 'admin' || role === 'user' ? role : null);
+            }, (error: any) => {
+                console.error('[Navigation] Could not load account role:', {
+                    code: error.code,
+                    authProjectId: authUser.app.options.projectId,
+                    firestoreProjectId: getFirestore().app.options.projectId,
+                    error,
+                });
+                setAccountRole(null);
+            });
+        }).catch((error: any) => {
+            console.error('[Navigation] Firebase Auth token unavailable:', error);
+            setAccountRole(null);
+        });
+
+        return () => {
+            active = false;
+            unsubscribe?.();
+        };
+    }, [authUser, uid]);
+
     return (
         <Tab.Navigator
             screenOptions={({ route }) => ({
@@ -38,19 +80,26 @@ export function TabNavigator() {
                         case 'Calculator': return <Calculator color={color} size={size} />;
                         case 'Tasks': return <BookCheck color={color} size={size} />;
                         case 'Water': return <Droplets color={color} size={size} />;
-                        case 'Gallery': return <Image color={color} size={size} />;
-                        case 'Diary': return < NotebookIcon color={color} size={size} />;
-                        default: return <Wallet color={color} size={size} />;
+                        case 'Calls': return <PhoneCall color={color} size={size} />;
+                        case 'Chat': return <MessageCircle color={color} size={size} />;
+                        default: return <Calculator color={color} size={size} />;
                     }
                 },
             })}
         >
             <Tab.Screen name="Calculator" component={CalculatorScreen} options={{ title: 'KG Price Tool' }} />
-            <Tab.Screen name="Tasks" component={NotesSummaryScreen} options={{ title: 'Tasks' }} />
+            <Tab.Screen name="Tasks" component={NotesSummaryScreen} options={{ title: 'Task' }} />
             <Tab.Screen name="Water" component={WaterTrackerScreen} options={{ title: 'Water' }} />
-            <Tab.Screen name="Gallery" component={GalleryViewScreen} options={{ title: 'Gallery' }} />
-            <Tab.Screen name="Diary" component={NotebookListScreen} options={{ title: 'Diary' }} />
-            {/* <Tab.Screen name="Chat" component={ChatTab} options={{ title: 'Chat' }} /> */}
+            {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
+                name="Calls"
+                component={accountRole === 'admin' ? AdminCallHistoryTab : UserCallHistoryTab}
+                options={{ title: accountRole === 'admin' ? 'Call Logs' : 'Calls' }}
+            />}
+            {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
+                name="Chat"
+                component={accountRole === 'admin' ? UserListScreen : DirectChatTab}
+                options={{ title: 'Chat' }}
+            />}
         </Tab.Navigator>
     );
 }

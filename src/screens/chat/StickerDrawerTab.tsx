@@ -13,6 +13,7 @@ export interface CDNStickerItem {
     type: 'lottie' | 'webp' | string;
     url: string;
     rating?: string;
+    is_sticker?: number | string;
 }
 
 const API_BASE_URL = API_BASE_URL_DEV + '/stickers/get_stickers.php';
@@ -60,7 +61,11 @@ export const StickerDrawerTab = ({ role, onSelectSticker }: { role: string, onSe
             });
 
             if (response.data?.status === 'success') {
-                const newItems: CDNStickerItem[] = response.data.data || [];
+                const responseItems: CDNStickerItem[] = response.data.data || [];
+                // Keep the two media drawers separate even if an older API response contains mixed rows.
+                const newItems = responseItems.filter(item =>
+                    item.is_sticker === undefined || Number(item.is_sticker) === 1
+                );
                 setStickers(prev => (pageNum === 1 ? newItems : [...prev, ...newItems]));
                 setHasMore(response.data.hasMore ?? false);
                 setPage(pageNum);
@@ -189,22 +194,26 @@ export const StickerDrawerTab = ({ role, onSelectSticker }: { role: string, onSe
                             style={{
                                 width: ITEM_SIZE,
                                 height: ITEM_SIZE,
-                                padding: scale(2),
+                                padding: scale(5),
                                 justifyContent: 'center',
                                 alignItems: 'center',
+                                borderRadius: scale(14),
+                                backgroundColor: 'rgba(255,255,255,0.055)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(167,243,208,0.12)',
                             }}
                         >
                             {item.type === 'lottie' ? (
                                 <LottieView
                                     source={{ uri: item.url }}
-                                    style={{ width: '100%', height: '100%' }}
+                                    style={{ width: '100%', height: '100%', borderRadius: scale(10) }}
                                     autoPlay
                                     loop
                                 />
                             ) : (
                                 <FastImage
                                     source={{ uri: item.url }}
-                                    style={{ width: '100%', height: '100%' }}
+                                    style={{ width: '100%', height: '100%', borderRadius: scale(10) }}
                                     resizeMode={FastImage.resizeMode.contain}
                                 />
                             )}

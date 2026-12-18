@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, forwardRef } from 'react';
-import { FlatList, TextInput, TouchableOpacity, Platform, ImageBackground, Keyboard, Text as RNText, Modal, Alert, View, Pressable, StatusBar, PermissionsAndroid, AppState, AppStateStatus, type ScrollViewProps, LayoutChangeEvent, KeyboardAvoidingView, BackHandler, Dimensions, StyleSheet, ActivityIndicator } from 'react-native';
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from '@react-native-firebase/firestore';
+import { FlatList, TextInput, TouchableOpacity, Platform, ImageBackground, Keyboard, Text as RNText, Modal, Alert, View, Pressable, StatusBar, PermissionsAndroid, AppState, AppStateStatus, type ScrollViewProps, LayoutChangeEvent, KeyboardAvoidingView, BackHandler, Dimensions, StyleSheet, ActivityIndicator, Share, useWindowDimensions } from 'react-native';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from '@react-native-firebase/firestore';
 import auth, { getAuth } from '@react-native-firebase/auth';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 import { Box, Text, HStack, VStack, Center } from '../components/HOSGluestackUI';
-import { ArrowLeft, Camera, Check, Copy, Image, ImageIcon, KeyboardIcon, Languages, Paperclip, PhiIcon, Phone, Plus, Search, Send, Smile, Sticker, Trash2, Video, X } from 'lucide-react-native';
+import { ArrowLeft, Camera, Check, Copy, CornerUpLeft, Image, ImageIcon, KeyboardIcon, Languages, Paperclip, PhiIcon, Phone, Plus, Search, Send, Smile, Sticker, Trash2, Video, X } from 'lucide-react-native';
 import { scale, moderateScale, verticalScale } from '../utils/scaling';
 import GradientView from '../components/GradientView';
 import { EMOJI_SECTIONS, EmojiItem } from '../utils/emojiData';
@@ -27,7 +28,8 @@ import {
     KeyboardGestureArea,
     KeyboardStickyView,
     KeyboardChatScrollView,
-    type KeyboardChatScrollViewProps
+    type KeyboardChatScrollViewProps,
+    useKeyboardState,
 } from 'react-native-keyboard-controller';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import VirtualizedListScrollView from './chat/VirtualizedListScrollView';
@@ -55,12 +57,19 @@ export default function ChatScreen({ route, navigation }: any) {
     const { uploadChatMedia, isOffline } = useChatAttachment();
     const db = getFirestore();
     const { bottom } = useSafeAreaInsets();
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    const emojiPanelHeight = Math.min(verticalScale(330), windowHeight * 0.42);
     const isNativeKeyboardOpen = useRef<any>(false);
+    const isSwitchingInputMode = useRef(false);
+    const focusInputAfterEmojiClose = useRef(false);
+    const keyboardIsVisible = useKeyboardState(state => state.isVisible);
 
     const currentUser = getAuth().currentUser;
     const [messages, setMessages] = useState<any[]>([]);
     const [inputText, setInputText] = useState('');
     const flashListRef = useRef<FlashListRef<any>>(null);
+    const isAtLatestMessage = useRef(true);
+    const hasPositionedInitialMessages = useRef(false);
     const textInputRef = useRef<TextInput>(null);
     const roomId = [currentUser?.uid, targetUser.uid].sort().join('_');
     const [activeDrawerMode, setActiveDrawerMode] = useState<'EMOJI' | 'GIF' | 'STICKER' | 'ADD_STICKER' | 'ADD_CUSTOM_GIF'>('EMOJI');
@@ -68,6 +77,9 @@ export default function ChatScreen({ route, navigation }: any) {
     const [giphyMediaType, setGiphyMediaType] = useState<'gif' | 'sticker' | 'text' | 'video'>('gif');
     const [replyMessage, setReplyMessage] = useState<any | null>(null);
     const closeReplyHeader = () => setReplyMessage(null);
+    const replyPreviewText = replyMessage?.mediaUrl
+        ? (replyMessage.mediaType?.startsWith('video/') ? 'Video attachment' : 'Photo or media attachment')
+        : (replyMessage?.text?.trim() || 'Message');
     const messagesCollection = collection(db, 'rooms', roomId, 'messages');
     const [currentUserRole, setCurrentUserRole] = useState<'user' | 'admin' | 'default' | 'defaults'>('default');
     const [showTempAdminRole, setShowTempAdminRole] = useState(false);
@@ -88,7 +100,7 @@ export default function ChatScreen({ route, navigation }: any) {
     const [isReversibleTranslation, setIsReversibleTranslation] = useState(false);
     const [isReverseTranslating, setIsReverseTranslating] = useState(false);
     const [editableText, setEditableText] = useState('');
-    const [isShowReadReceipt, setIsShowReadReceipt] = useState(false);
+    const [isReadReceiptEnabled, setIsReadReceiptEnabled] = useState(false);
 
     // Publish which room is open so the Cloud Function can skip pushes for it.
     useFocusEffect(
@@ -123,11 +135,11 @@ export default function ChatScreen({ route, navigation }: any) {
     );
 
     useEffect(() => {
-        CaptureProtection.prevent({
-            screenshot: false,
-            record: false,
-            appSwitcher: false
-        });
+        // CaptureProtection.prevent({
+        //     screenshot: false,
+        //     record: false,
+        //     appSwitcher: false
+        // });
 
         const handleAppStateChange = (nextAppState: AppStateStatus) => {
             if (nextAppState === 'inactive' || nextAppState === 'background') {
@@ -142,6 +154,10 @@ export default function ChatScreen({ route, navigation }: any) {
                     // console.log("[Security Guard] App shifted state due to incoming/outgoing CallScreen routing. Ignoring reset.");
                     return;
                 }
+
+                // This screen stays mounted under CallScreen. Never reset the call
+                // navigation stack when the device locks during an active call.
+                if (!navigation.isFocused()) return;
 
                 // Otherwise, reset stack safely (User minimized the app entirely)
                 //console.log("[Security Guard] App minimized from ChatScreen. Resetting to decoy stack.");
@@ -182,10 +198,11 @@ export default function ChatScreen({ route, navigation }: any) {
         useCallback(() => {
             if (!currentUser?.uid || !roomId) return;
 
+            hasPositionedInitialMessages.current = false;
+            isAtLatestMessage.current = true;
+
             const db = getFirestore();
             let activeUserRole = currentUserRole;
-            let isReadReceiptActive = false; // Default fallback flag
-
             // 1. Fetch User Profile Data (Role & Read Receipt preference)
             const fetchUserProfile = async () => {
                 try {
@@ -198,10 +215,9 @@ export default function ChatScreen({ route, navigation }: any) {
                         setShowTempAdminRole(role === 'admin');
                         setCurrentUserRole(role);
 
-                        // 🚀 Check if user enabled read receipts in their profile (e.g., profile?.readReceipt)
-                        // If undefined or true, default to true, otherwise respect explicit false
-                        isReadReceiptActive = profile?.readReceipt !== false;
-                        setIsShowReadReceipt(isReadReceiptActive)
+                        // This setting controls whether this user sends read receipts
+                        // for messages they open. It must not hide ticks on their own messages.
+                        setIsReadReceiptEnabled(profile?.readReceipt !== false);
                     }
                 } catch (error) {
                     console.error("Error retrieving user profile structure:", error);
@@ -224,20 +240,26 @@ export default function ChatScreen({ route, navigation }: any) {
                 } else {
                     setMessages(rawMessages);
                 }
-                // console.log('isReadReceiptActive', isReadReceiptActive)
-                // 🚀 ONLY UPDATE FIRESTORE READ STATUS IF `readReceipt` IS TRUE FOR CURRENT USER
-                //if (isReadReceiptActive) {
-                snap.docs.forEach((docSnap) => {
-                    const msgData = docSnap.data();
-                    // If message is from the other user and not read yet
-                    if (msgData.senderId !== currentUser.uid && !msgData.isRead) {
-                        updateDoc(doc(db, 'rooms', roomId, 'messages', docSnap.id), {
-                            isRead: true,
-                            status: 'read',
-                        }).catch(err => console.error("Error updating read status:", err));
-                    }
-                });
-                //}
+
+                if (rawMessages.length > 0 && !hasPositionedInitialMessages.current) {
+                    hasPositionedInitialMessages.current = true;
+                    setTimeout(() => {
+                        flashListRef.current?.scrollToOffset({ offset: 0, animated: false });
+                    }, 60);
+                }
+
+                if (isReadReceiptEnabled) {
+                    snap.docs.forEach((docSnap) => {
+                        const msgData = docSnap.data();
+                        // Only mark another user's message read when this user opted in.
+                        if (msgData.senderId !== currentUser.uid && !msgData.isRead) {
+                            updateDoc(doc(db, 'rooms', roomId, 'messages', docSnap.id), {
+                                isRead: true,
+                                status: 'read',
+                            }).catch(err => console.error("Error updating read status:", err));
+                        }
+                    });
+                }
 
             }, (error) => {
                 console.error("Firestore live loop stream connection failure:", error);
@@ -246,7 +268,7 @@ export default function ChatScreen({ route, navigation }: any) {
             return () => {
                 unsubscribe();
             };
-        }, [roomId, currentUser?.uid, currentUserRole])
+        }, [roomId, currentUser?.uid, currentUserRole, isReadReceiptEnabled])
     );
     // Keep the editable state synchronized when a new message opens up
     useEffect(() => {
@@ -257,11 +279,30 @@ export default function ChatScreen({ route, navigation }: any) {
         }
     }, [activeTranslation]);
     useEffect(() => {
+        if (showCustomEmojiPanel || !focusInputAfterEmojiClose.current) return;
+
+        focusInputAfterEmojiClose.current = false;
+        const focusFrame = requestAnimationFrame(() => {
+            textInputRef.current?.focus();
+            isSwitchingInputMode.current = false;
+        });
+        return () => cancelAnimationFrame(focusFrame);
+    }, [showCustomEmojiPanel]);
+
+    useEffect(() => {
+        if (!showCustomEmojiPanel || !isAtLatestMessage.current) return;
+        const frame = requestAnimationFrame(() => {
+            flashListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [showCustomEmojiPanel]);
+
+    useEffect(() => {
         // 🎹 Your existing listener logic updated to manage the tracking ref
         const keyboardDidShowListener = Keyboard.addListener('keyboardDidShow', () => {
             isNativeKeyboardOpen.current = true;
             setShowCustomEmojiPanel(false);
-            if (freezeScroll) freezeScroll.value = false;
+            freezeScroll.value = false;
         });
 
         const keyboardDidHideListener = Keyboard.addListener('keyboardDidHide', () => {
@@ -272,6 +313,7 @@ export default function ChatScreen({ route, navigation }: any) {
         const handleHardwareBackPress = () => {
             // If the custom emoji drawer is open, close it first
             if (showCustomEmojiPanel) {
+                freezeScroll.value = false;
                 setShowCustomEmojiPanel(false);
                 return true; // Blocks default hardware back navigation
             }
@@ -314,16 +356,42 @@ export default function ChatScreen({ route, navigation }: any) {
     }, [activeCategoryIndex]);
 
     const toggleEmojiKeyboardMode = () => {
+        if (isSwitchingInputMode.current) return;
+        isSwitchingInputMode.current = true;
+
         if (showCustomEmojiPanel) {
             freezeScroll.value = false;
+            focusInputAfterEmojiClose.current = true;
             setShowCustomEmojiPanel(false);
-            setTimeout(() => {
-                textInputRef.current?.focus();
-            }, 50);
         } else {
             freezeScroll.value = true;
+            if (!keyboardIsVisible && !isNativeKeyboardOpen.current) {
+                setShowCustomEmojiPanel(true);
+                requestAnimationFrame(() => {
+                    isSwitchingInputMode.current = false;
+                });
+                return;
+            }
+
+            // Avoid displaying the custom drawer while the system keyboard is still
+            // animating away; otherwise both panels temporarily occupy the same space.
+            let settled = false;
+            let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+            let hideSubscription: ReturnType<typeof Keyboard.addListener> | undefined;
+            const finishOpeningEmojiPanel = () => {
+                if (settled) return;
+                settled = true;
+                hideSubscription?.remove();
+                if (fallbackTimer) clearTimeout(fallbackTimer);
+                isNativeKeyboardOpen.current = false;
+                setShowCustomEmojiPanel(true);
+                requestAnimationFrame(() => {
+                    isSwitchingInputMode.current = false;
+                });
+            };
+            hideSubscription = Keyboard.addListener('keyboardDidHide', finishOpeningEmojiPanel);
+            fallbackTimer = setTimeout(finishOpeningEmojiPanel, 700);
             Keyboard.dismiss();
-            setShowCustomEmojiPanel(true);
         }
     };
 
@@ -411,7 +479,7 @@ export default function ChatScreen({ route, navigation }: any) {
                     key={itemKey}
                     item={item}
                     currentUserId={currentUser?.uid}
-                    timeString={formatMessageTime(item.createdAt)}
+                    timeString={formatMessageTime(item.createdAt ?? item.clientCreatedAt)}
                     onReplyTrigger={setReplyMessage}
                     onReplyClick={handleScrollToOriginalMessage}
                     onDeleteTrigger={handleDeleteMessageTrigger}
@@ -430,7 +498,6 @@ export default function ChatScreen({ route, navigation }: any) {
                     }}
                     downloadingProgress={downloadingMap[item.id]}
                     onDownloadPress={handleDownloadVideoMessage}
-                    isShowReadReceipt={isShowReadReceipt}
                 />
             </>
         );
@@ -576,6 +643,9 @@ export default function ChatScreen({ route, navigation }: any) {
             recipientId: targetUser.uid,
             senderName: currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone',
             createdAt: serverTimestamp(),
+            // Firestore server timestamps can be unresolved in the first local snapshot.
+            // Keep a client-side fallback so the sent message shows its time immediately.
+            clientCreatedAt: Date.now(),
             mediaUrl: currentMediaUrl,
             thumbUrl: currentThumbUrl,
             mediaType: currentMime,
@@ -588,7 +658,8 @@ export default function ChatScreen({ route, navigation }: any) {
                 messageId: replyMessage.id,
                 text: replyMessage.text,
                 senderId: replyMessage.senderId,
-                mediaUrl: replyMessage.mediaUrl || null
+                mediaUrl: replyMessage.mediaUrl || null,
+                mediaType: replyMessage.mediaType || null,
             } : null
         };
         console.log("messageData", messageData);
@@ -609,53 +680,171 @@ export default function ChatScreen({ route, navigation }: any) {
             console.error("Failed to post message entry payload structure:", error);
         }
     };
+
+    const handleGiphyMediaSelect = (event: any) => {
+        const media: any = event?.nativeEvent?.media;
+        const mediaUrl = media?.url;
+        if (typeof mediaUrl !== 'string' || !mediaUrl) {
+            Alert.alert('GIF unavailable', 'Could not read the selected GIPHY media. Please choose it again.');
+            return;
+        }
+
+        const isVideo = media?.isVideo === true || giphyMediaType === 'video';
+        const thumbnailUri = media?.data?.images?.fixed_width_still?.url
+            || media?.data?.images?.fixed_width?.url
+            || mediaUrl;
+
+        void handleSendMessage({
+            nativeEvent: {
+                uri: mediaUrl,
+                thumbnailUri,
+                mime: isVideo ? 'video/mp4' : 'image/gif',
+                description: isVideo ? 'GIPHY video' : 'GIPHY GIF',
+                gifFrom: 'Giphy',
+                isRemoteCDN: true,
+            },
+        });
+        setGifSearchText('');
+        setIsGifModalVisible(false);
+        setShowCustomEmojiPanel(false);
+        freezeScroll.value = false;
+    };
+
     const renderScrollComponent = useCallback(
-        (props: ScrollViewProps) => <VirtualizedListScrollView {...props} />,
-        [],
+        (props: ScrollViewProps) => (
+            <VirtualizedListScrollView
+                {...props}
+                extraContentPadding={extraContentPadding}
+                freeze={freezeScroll}
+            />
+        ),
+        [extraContentPadding, freezeScroll],
     );
-    const handleClearRoomHistory = () => {
+    const startCall = async (videoCall: boolean) => {
+        if (!currentUser?.uid || !targetUser?.uid) {
+            Alert.alert('Call unavailable', 'Sign in before starting a call.');
+            return;
+        }
+
+        setCallMenuVisible(false);
+        isNavigatingToCall.current = true;
+        try {
+            await setDoc(doc(db, 'calls', roomId), {
+                callerId: currentUser.uid,
+                callerName: currentUser.displayName || 'HearthOS user',
+                receiverId: targetUser.uid,
+                receiverName: targetUser.displayName || 'HearthOS user',
+                status: 'ringing',
+                isVideoCall: videoCall,
+                createdAt: serverTimestamp(),
+            });
+
+            navigation.navigate('CallScreen', {
+                roomId,
+                isVideoCall: videoCall,
+                isIncoming: false,
+                callerId: currentUser.uid,
+                receiverId: targetUser.uid,
+                receiverName: targetUser.displayName || 'HearthOS user',
+            });
+        } catch (error) {
+            isNavigatingToCall.current = false;
+            console.error('[Call] Could not start call:', error);
+            Alert.alert('Call failed', 'Could not start the call. Check your connection and try again.');
+        }
+    };
+    const handleExportAndDeleteOldHistory = () => {
+        if (currentUserRole !== 'admin' || !currentUser?.uid) {
+            Alert.alert('Admin access required', 'Only an administrator can export and delete old chat records.');
+            return;
+        }
+
         Alert.alert(
-            "Clear Chat History",
-            "Are you sure you want to permanently delete all messages in this room? This action cannot be undone.",
+            'Export and delete old records?',
+            'Older messages will first be exported as a TXT file. After the file is saved, those older records will be deleted. The latest 50 messages will remain.',
             [
-                { text: "Cancel", style: "cancel" },
+                { text: 'Cancel', style: 'cancel' },
                 {
-                    text: "Clear All",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            const db = getFirestore();
-
-                            // 1. Query all messages sorted from newest to oldest
-                            const messagesRef = collection(db, 'rooms', roomId, 'messages');
-                            const q = query(messagesRef, orderBy('createdAt', 'desc'));
-                            const snapshot = await getDocs(q);
-
-                            // If total history is already under 50 items, do nothing
-                            if (snapshot.docs.length <= 50) {
-                                //console.log("[Chat] History is within safe threshold limits. No cleanup needed.");
-                                return;
-                            }
-
-                            // 2. Slice out the documents *after* index 49 (everything older than the last 50)
-                            const docsToDelete = snapshot.docs.slice(50);
-
-                            // 3. Map out deletions for the older records
-                            const deletePromises = docsToDelete.map(messageDoc =>
-                                deleteDoc(doc(db, 'rooms', roomId, 'messages', messageDoc.id))
-                            );
-
-                            await Promise.all(deletePromises);
-
-                            //console.log(`[Chat] Successfully purged ${docsToDelete.length} historical records.`);
-                        } catch (error) {
-                            console.error("Failed executing storage trim function:", error);
-                            Alert.alert("Error", "Could not trim message history. Check your network.");
-                        }
-                    }
-                }
-            ]
+                    text: 'Export & Delete',
+                    style: 'destructive',
+                    onPress: () => { void exportThenDeleteOldHistory(); },
+                },
+            ],
         );
+    };
+
+    const exportThenDeleteOldHistory = async () => {
+        try {
+            const db = getFirestore();
+            const adminProfile = await getDoc(doc(db, 'users', currentUser!.uid));
+            if (adminProfile.data()?.role !== 'admin') {
+                throw new Error('Admin access is required.');
+            }
+
+            const messagesRef = collection(db, 'rooms', roomId, 'messages');
+            const snapshot = await getDocs(query(messagesRef, orderBy('createdAt', 'desc')));
+            const oldMessages = snapshot.docs.slice(50);
+            if (oldMessages.length === 0) {
+                Alert.alert('No old records', 'There are no messages older than the latest 50 to export or delete.');
+                return;
+            }
+
+            const exportedAt = new Date().toLocaleString();
+            const entries = oldMessages.slice().reverse().map(messageDoc => {
+                const message = messageDoc.data();
+                const createdAt = message.createdAt?.toDate?.();
+                const lines = [
+                    `Date: ${createdAt ? createdAt.toLocaleString() : 'Time unavailable'}`,
+                    `From: ${message.senderName || message.senderId || 'Unknown sender'}`,
+                    `Message: ${message.text || (message.mediaUrl ? '[Attachment]' : '[No text]')}`,
+                ];
+                if (message.mediaUrl) lines.push(`Attachment (${message.mediaType || 'file'}): ${message.mediaUrl}`);
+                if (message.replyTo) lines.push(`Reply: ${message.replyTo.text || '[Replied to an attachment]'}`);
+                return lines.join('\n');
+            });
+            const transcript = [
+                'HearthOS Chat History Archive',
+                `Chat with: ${targetUser.displayName || targetUser.email || targetUser.uid}`,
+                `Exported: ${exportedAt}`,
+                `Archived messages: ${oldMessages.length}`,
+                '',
+                ...entries.flatMap(entry => [entry, '\n------------------------------\n']),
+            ].join('\n');
+
+            const safeName = String(targetUser.displayName || targetUser.email || targetUser.uid)
+                .replace(/[^a-z0-9_-]/gi, '_');
+            const filename = `chat_history_${safeName}_${Date.now()}.txt`;
+            const path = `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${filename}`;
+            await ReactNativeBlobUtil.fs.writeFile(path, '\uFEFF' + transcript, 'utf8');
+
+            if (Platform.OS === 'android') {
+                await ReactNativeBlobUtil.MediaCollection.copyToMediaStore(
+                    { name: filename, parentFolder: 'HearthOS', mimeType: 'text/plain' },
+                    'Download',
+                    path,
+                );
+            } else {
+                const shareResult = await Share.share({ title: filename, url: `file://${path}` });
+                if (shareResult.action === Share.dismissedAction) {
+                    throw new Error('Export was cancelled; no messages were deleted.');
+                }
+            }
+
+            // Export finishes first. Then delete only the older snapshot records in safe batch sizes.
+            for (let offset = 0; offset < oldMessages.length; offset += 400) {
+                const batch = writeBatch(db);
+                oldMessages.slice(offset, offset + 400).forEach(messageDoc => batch.delete(messageDoc.ref));
+                await batch.commit();
+            }
+
+            Alert.alert(
+                'Archive saved',
+                `${oldMessages.length} old messages were exported to ${filename} in Downloads/HearthOS and deleted. The latest 50 messages remain.`,
+            );
+        } catch (error: any) {
+            console.error('[Chat] Export/delete history failed:', error);
+            Alert.alert('Export or delete failed', error?.message || 'The history was not fully processed. Check the saved TXT file before retrying.');
+        }
     };
 
     // 1. UPDATE THE MESSAGE PRESS INTERACTION HANDLER
@@ -711,11 +900,15 @@ export default function ChatScreen({ route, navigation }: any) {
                     keyExtractor={(item) => (item.isDeletedByUser ? `${item.id}-deleted` : item.id)}
                     inverted
                     renderItem={renderMessageItem}
-                    extraData={[messages, currentUserRole, activeHighlightId]}
+                    extraData={[messages, currentUserRole, activeHighlightId, windowWidth]}
                     drawDistance={500}
                     maintainVisibleContentPosition={{
                         autoscrollToTopThreshold: scale(50),
                     }}
+                    onScroll={event => {
+                        isAtLatestMessage.current = Math.abs(event.nativeEvent.contentOffset.y) <= scale(60);
+                    }}
+                    scrollEventThrottle={16}
                     renderScrollComponent={renderScrollComponent}
                     keyboardShouldPersistTaps="handled"
                     contentContainerStyle={{ paddingBottom: BOTTOM_MARGIN * 2 }}
@@ -731,25 +924,35 @@ export default function ChatScreen({ route, navigation }: any) {
                         {replyMessage && (
                             <HStack
                                 style={{
-                                    paddingHorizontal: scale(16),
+                                    marginHorizontal: scale(12),
+                                    marginTop: verticalScale(8),
+                                    marginBottom: verticalScale(2),
+                                    paddingHorizontal: scale(10),
                                     paddingVertical: verticalScale(8),
-                                    backgroundColor: '#033F30',
-                                    borderLeftWidth: 4,
-                                    borderLeftColor: '#040e08ff',
+                                    backgroundColor: 'rgba(3, 63, 48, 0.92)',
+                                    borderWidth: 1,
+                                    borderColor: 'rgba(255,255,255,0.08)',
+                                    borderRadius: scale(12),
                                     alignItems: 'center',
-                                    justifyContent: 'space-between'
+                                    gap: scale(9),
                                 }}
                             >
-                                <VStack style={{ flex: 1, gap: verticalScale(2) }}>
-                                    <Text style={{ fontSize: moderateScale(12), color: '#040e08ff' }} className="font-bold">
-                                        {replyMessage.senderId === currentUser?.uid ? "You" : "Reply to contact"}
+                                <CornerUpLeft color="#FDBA74" size={moderateScale(18)} />
+                                <VStack style={{ flex: 1, gap: verticalScale(2), minWidth: 0 }}>
+                                    <Text numberOfLines={1} style={{ fontSize: moderateScale(11), color: '#FDBA74' }} className="font-bold">
+                                        Replying to {replyMessage.senderId === currentUser?.uid ? 'yourself' : (targetUser.displayName || 'contact')}
                                     </Text>
-                                    <Text numberOfLines={1} style={{ fontSize: moderateScale(14), color: '#94A3B8' }}>
-                                        {replyMessage.mediaUrl ? "🎬 [Media File]" : replyMessage.text}
+                                    <Text numberOfLines={1} style={{ fontSize: moderateScale(13), color: '#E2E8F0' }}>
+                                        {replyPreviewText}
                                     </Text>
                                 </VStack>
-                                <TouchableOpacity onPress={closeReplyHeader} style={{ padding: scale(4) }}>
-                                    <X color="#94A3B8" size={moderateScale(18)} />
+                                <TouchableOpacity
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Cancel reply"
+                                    onPress={closeReplyHeader}
+                                    style={{ width: scale(30), height: scale(30), borderRadius: scale(15), backgroundColor: 'rgba(255,255,255,0.08)', justifyContent: 'center', alignItems: 'center' }}
+                                >
+                                    <X color="#CBD5E1" size={moderateScale(16)} />
                                 </TouchableOpacity>
                             </HStack>
                         )}
@@ -775,6 +978,12 @@ export default function ChatScreen({ route, navigation }: any) {
                                     ref={textInputRef}
                                     nativeID="chat-input"
                                     placeholder="Type a message..."
+                                    onFocus={() => {
+                                        if (showCustomEmojiPanel) {
+                                            freezeScroll.value = false;
+                                            setShowCustomEmojiPanel(false);
+                                        }
+                                    }}
                                     placeholderTextColor="#94A3B8"
                                     value={inputText}
                                     onChangeText={(text) => {
@@ -817,7 +1026,7 @@ export default function ChatScreen({ route, navigation }: any) {
 
                         {/* 🎯 UNIFIED CUSTOM PANEL DRAWER */}
                         {showCustomEmojiPanel && (
-                            <Box style={{ height: verticalScale(330), backgroundColor: '#022C22' }} className="border-t border-emerald-900">
+                            <Box style={{ height: emojiPanelHeight, backgroundColor: '#022C22' }} className="border-t border-emerald-900">
                                 {activeDrawerMode === 'EMOJI' ? (
                                     /* ---------------- 1. EMOJI DRAWER MODE ---------------- */
                                     <VStack style={{ flex: 1 }}>
@@ -871,6 +1080,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                                 });
 
                                                 // Close drawer panel after sending sticker
+                                                freezeScroll.value = false;
                                                 setShowCustomEmojiPanel(false);
                                             }}
                                         />
@@ -892,6 +1102,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                                 });
 
                                                 // Close drawer panel after selection
+                                                freezeScroll.value = false;
                                                 setShowCustomEmojiPanel(false);
                                             }}
                                         />
@@ -902,6 +1113,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                         <Box style={{ paddingHorizontal: scale(12), paddingVertical: verticalScale(8), backgroundColor: '#033F30' }}>
                                             <TouchableOpacity
                                                 onPress={() => {
+                                                    freezeScroll.value = false;
                                                     setShowCustomEmojiPanel(false);
                                                     setIsGifModalVisible(true);
                                                 }}
@@ -912,25 +1124,10 @@ export default function ChatScreen({ route, navigation }: any) {
                                         </Box>
 
                                         <GiphyGridView
-                                            content={GiphyContent.trending({ rating: 'pg-13' })}
+                                            content={GiphyContent.trending({ mediaType: 'gif', rating: 'pg-13' })}
                                             cellPadding={scale(4)}
                                             style={{ flex: 1 }}
-                                            onMediaSelect={(event) => {
-                                                const mediaUrl = event.nativeEvent.media.url;
-                                                const isClipsType = giphyMediaType === 'video';
-
-                                                handleSendMessage({
-                                                    nativeEvent: {
-                                                        uri: mediaUrl,
-                                                        mime: isClipsType ? 'video/mp4' : 'image/gif',
-                                                        description: `GIPHY ${giphyMediaType}`,
-                                                        gifFrom: 'Giphy'
-                                                    }
-                                                });
-
-                                                setGifSearchText('');
-                                                setIsGifModalVisible(false);
-                                            }}
+                                            onMediaSelect={handleGiphyMediaSelect}
                                         />
                                     </VStack>
                                 )}
@@ -1068,24 +1265,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                 }
                                 cellPadding={scale(4)}
                                 style={{ flex: 1 }}
-                                onMediaSelect={(event) => {
-                                    const mediaUrl = event.nativeEvent.media.url;
-                                    const isClipsType = giphyMediaType === 'video';
-
-                                    // Pipes the appropriate rich payload into your message delivery system
-                                    handleSendMessage({
-                                        nativeEvent: {
-                                            uri: mediaUrl,
-                                            mime: isClipsType ? 'video/mp4' : 'image/gif',
-                                            description: `GIPHY ${giphyMediaType}`,
-                                            gifFrom: 'Giphy'
-                                        }
-                                    });
-
-                                    // Reset and collapse
-                                    setGifSearchText('');
-                                    setIsGifModalVisible(false);
-                                }}
+                                onMediaSelect={handleGiphyMediaSelect}
                             />
                         </Box>
                     </SafeAreaView>
@@ -1184,35 +1364,7 @@ export default function ChatScreen({ route, navigation }: any) {
 
                             {/* 📹 CHOICE 1: Video Call Option */}
                             <TouchableOpacity
-                                onPress={async () => {
-                                    setCallMenuVisible(false);
-                                    isNavigatingToCall.current = true;
-
-                                    // 1. Create a call session record in Firestore
-                                    // 1. Initialize the firestore instance
-                                    const db = getFirestore();
-
-                                    // 2. Execute the async write operation using setDoc
-                                    await setDoc(doc(db, 'calls', roomId), {
-                                        callerId: currentUser?.uid,
-                                        callerName: currentUser?.displayName,
-                                        receiverId: targetUser?.uid, // The person you are chatting with
-                                        status: 'ringing',
-                                        isVideoCall: true,
-                                        createdAt: serverTimestamp(),
-                                    });
-
-                                    // 2. Open User A's call screen
-                                    setTimeout(() => {
-                                        navigation.navigate('CallScreen', {
-                                            roomId: roomId,
-                                            isVideoCall: true,
-                                            isIncoming: false,
-                                            callerId: currentUser?.uid,
-                                            receiverId: targetUser?.uid,
-                                        });
-                                    }, 150);
-                                }}
+                                onPress={() => void startCall(true)}
                                 style={{ flexDirection: 'row', alignItems: 'center', gap: scale(14), paddingVertical: verticalScale(14) }}
                             >
                                 <Center style={{ width: scale(42), height: scale(42), borderRadius: scale(21), backgroundColor: '#044E3D' }}>
@@ -1224,34 +1376,8 @@ export default function ChatScreen({ route, navigation }: any) {
                             <Box style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.06)', marginVertical: verticalScale(2) }} />
 
                             {/* 📞 CHOICE 2: Voice Call Option */}
-                            {/* 📞 CHOICE 2: Voice Call Option */}
                             <TouchableOpacity
-                                onPress={async () => {
-                                    setCallMenuVisible(false);
-                                    isNavigatingToCall.current = true; // Sets protection flag bypass
-                                    const db = getFirestore();
-
-                                    // 1. Create a call session record in Firestore
-                                    await setDoc(doc(db, 'calls', roomId), {
-                                        callerId: currentUser?.uid,
-                                        callerName: currentUser?.displayName,
-                                        receiverId: targetUser?.uid, // The person you are chatting with
-                                        status: 'ringing',
-                                        isVideoCall: false, // 🚀 THE FIX: Changed from true to false so Firestore logs an audio call
-                                        createdAt: serverTimestamp(),
-                                    });
-
-                                    // 2. Open User A's call screen with video flags turned off
-                                    setTimeout(() => {
-                                        navigation.navigate('CallScreen', {
-                                            roomId: roomId,
-                                            isVideoCall: false, // 🚀 THE FIX: Tells CallScreen to bypass RtcSurfaceView video layout threads
-                                            isIncoming: false,
-                                            callerId: currentUser?.uid,
-                                            receiverId: targetUser?.uid,
-                                        });
-                                    }, 150);
-                                }}
+                                onPress={() => void startCall(false)}
                                 style={{ flexDirection: 'row', alignItems: 'center', gap: scale(14), paddingVertical: verticalScale(14) }}
                             >
                                 <Center style={{ width: scale(42), height: scale(42), borderRadius: scale(21), backgroundColor: '#115E59' }}>
@@ -1260,18 +1386,19 @@ export default function ChatScreen({ route, navigation }: any) {
                                 <Text style={{ color: '#FFFFFF', fontSize: moderateScale(16), fontWeight: '500' }}>Voice Call</Text>
                             </TouchableOpacity>
 
-                            {showTempAdminRole && <TouchableOpacity
+                            {/* {showTempAdminRole && <TouchableOpacity
                                 onPress={() => {
-                                    handleClearRoomHistory()
+                                    setCallMenuVisible(false);
+                                    handleExportAndDeleteOldHistory();
                                 }}
                                 style={{ flexDirection: 'row', alignItems: 'center', gap: scale(14), paddingVertical: verticalScale(14) }}
                             >
                                 <Center style={{ width: scale(42), height: scale(42), borderRadius: scale(21), backgroundColor: '#115E59' }}>
                                     <Trash2 color="#FCA5A5" size={moderateScale(18)} />
                                 </Center>
-                                <Text style={{ color: '#FFFFFF', fontSize: moderateScale(16), fontWeight: '500' }}>Clear History</Text>
+                                <Text style={{ color: '#FFFFFF', fontSize: moderateScale(16), fontWeight: '500' }}>Export & Delete Old Records</Text>
                             </TouchableOpacity>
-                            }
+                            } */}
                         </Box>
                     </Pressable>
                 </Modal>

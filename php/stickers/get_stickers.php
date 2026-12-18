@@ -30,23 +30,30 @@ try {
     // 🚀 Read role and rating parameters
     $role   = isset($_GET['role']) ? trim(strtolower($_GET['role'])) : 'user';
     $rating = isset($_GET['rating']) ? trim(strtolower($_GET['rating'])) : 'normal';
+    $rawIsSticker = isset($_GET['is_sticker']) ? strtolower(trim((string)$_GET['is_sticker'])) : '1';
+    $isSticker = in_array($rawIsSticker, ['1', 'true', 'yes'], true) ? 1 : 0;
+    $isAdmin = ($role === 'admin');
+    $requestedStatus = isset($_GET['status']) ? strtolower(trim((string)$_GET['status'])) : 'active';
+    $isActive = ($isAdmin && $requestedStatus === 'inactive') ? 0 : 1;
 
-    // 🎯 2. Build dynamic SQL WHERE clause
-    if ($role === 'admin') {
-        // Admin gets content filtered by whatever rating toggle is active ('nsfw' or 'normal')
-        $targetRating = ($rating === 'nsfw') ? 'nsfw' : 'normal';
-        $whereClause  = "WHERE is_active = 1 AND rating = :rating";
-    } else {
-        // Regular users can ONLY access 'normal' content
-        $targetRating = 'normal';
-        $whereClause  = "WHERE is_active = 1 AND rating = 'normal'";
+    // Only admin screens can request inactive rows or all ratings.
+    if (!$isAdmin) {
+        $rating = 'normal';
+    }
+
+    $whereClause = "WHERE is_active = :is_active AND is_sticker = :is_sticker";
+    if ($rating !== 'all') {
+        $targetRating = ($isAdmin && $rating === 'nsfw') ? 'nsfw' : 'normal';
+        $whereClause .= " AND rating = :rating";
     }
 
     // 3. Query total count
     $countSql = "SELECT COUNT(*) AS total FROM stickers " . $whereClause;
     $countStmt = $conn->prepare($countSql);
     
-    if ($role === 'admin') {
+    $countStmt->bindValue(':is_active', $isActive, PDO::PARAM_INT);
+    $countStmt->bindValue(':is_sticker', $isSticker, PDO::PARAM_INT);
+    if ($rating !== 'all') {
         $countStmt->bindValue(':rating', $targetRating, PDO::PARAM_STR);
     }
     
@@ -54,7 +61,7 @@ try {
     $totalCount = (int)$countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
     // 4. Query paginated records
-    $sql = "SELECT sticker_id AS id, name, type, rating, url 
+    $sql = "SELECT sticker_id AS id, name, type, rating, is_sticker, url
             FROM stickers 
             " . $whereClause . " 
             ORDER BY id DESC 
@@ -62,7 +69,9 @@ try {
 
     $stmt = $conn->prepare($sql);
     
-    if ($role === 'admin') {
+    $stmt->bindValue(':is_active', $isActive, PDO::PARAM_INT);
+    $stmt->bindValue(':is_sticker', $isSticker, PDO::PARAM_INT);
+    if ($rating !== 'all') {
         $stmt->bindValue(':rating', $targetRating, PDO::PARAM_STR);
     }
     

@@ -6,6 +6,8 @@ On Android, users can optionally grant Notification access from Workspace Settin
 
 The admin Settings switch only gates chat pushes. It does not change the Firebase billing plan. Turn the switch off before downgrading to Spark; chat data and in-app chat continue to work without server push notifications.
 
+Incoming calls create a high-priority push through `notifyOnIncomingCall`. Android displays the call notification while HearthOS is backgrounded; opening it returns to the active call. Once connected, the app runs a microphone (and video camera when needed) foreground service with an ongoing notification so the call can continue while the screen is locked.
+
 ## Firestore rules
 
 The repository's root `firestore.rules` includes the rules supplied for the app plus owner-only writes for `pushTokens/{userId}` and phone-captured notification history. The token document is not client-readable. `firebase.json` points to this file.

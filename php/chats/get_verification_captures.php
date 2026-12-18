@@ -111,7 +111,10 @@ if ($method === 'POST') {
         exit();
     }
 
-    $sanitizedIds = array_filter(array_map('intval', $targetIds));
+    $sanitizedIds = array_values(array_unique(array_filter(
+        array_map('intval', $targetIds),
+        static fn($id) => $id > 0
+    )));
 
     if (empty($sanitizedIds)) {
         http_response_code(400);
@@ -122,42 +125,59 @@ if ($method === 'POST') {
     try {
         $placeholders = implode(',', array_fill(0, count($sanitizedIds), '?'));
 
-        // 1. Fetch paths from specified whitelist target table
-        $selectStmt = $db->prepare("SELECT media_url, thumb_url FROM {$targetTable} WHERE id IN ($placeholders)");
+        $db->beginTransaction();
+
+        // Fetch only rows that actually exist, so the response can confirm what was removed.
+        $selectStmt = $db->prepare("SELECT id, media_url, thumb_url FROM {$targetTable} WHERE id IN ($placeholders)");
         $selectStmt->execute($sanitizedIds);
         $filesToDelete = $selectStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $baseUrl = 'https://hearthos.jeasuns.com/api/';
-
-        // 2. Erase the tracking assets cleanly from the file directory system
-        foreach ($filesToDelete as $fileRow) {
-            $mediaUrl = $fileRow['media_url'];
-            $thumbUrl = $fileRow['thumb_url'];
-
-            $localMediaPath = '../' . str_replace($baseUrl, '', $mediaUrl);
-            $localThumbPath = '../' . str_replace($baseUrl, '', $thumbUrl);
-
-            if (!empty($mediaUrl) && file_exists($localMediaPath) && is_file($localMediaPath)) {
-                @unlink($localMediaPath);
-            }
-            if (!empty($thumbUrl) && file_exists($localThumbPath) && is_file($localThumbPath) && $localThumbPath !== $localMediaPath) {
-                @unlink($localThumbPath);
-            }
+        if (empty($filesToDelete)) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(["success" => false, "message" => "No matching images were found to delete."]);
+            exit();
         }
 
-        // 3. Purge data points from selected runtime SQL context table
+        // Delete all selected rows in one SQL operation.
         $deleteStmt = $db->prepare("DELETE FROM {$targetTable} WHERE id IN ($placeholders)");
         $deleteStmt->execute($sanitizedIds);
+        $deletedCount = $deleteStmt->rowCount();
+        if ($deletedCount !== count($filesToDelete)) {
+            throw new PDOException("Selected capture rows were not all deleted.");
+        }
+        $deletedIds = array_map(static fn($row) => (string)$row['id'], $filesToDelete);
+        $db->commit();
+
+        // Remove corresponding files only after the database deletion commits.
+        $apiRoot = dirname(__DIR__);
+        $resolveLocalUpload = static function ($url) use ($apiRoot) {
+            $path = parse_url((string)$url, PHP_URL_PATH);
+            if (!is_string($path)) return null;
+            $path = preg_replace('#^/api/#', '', $path);
+            if (!is_string($path) || $path === '' || strpos($path, '..') !== false) return null;
+            return $apiRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);
+        };
+
+        foreach ($filesToDelete as $fileRow) {
+            $localMediaPath = $resolveLocalUpload($fileRow['media_url'] ?? '');
+            $localThumbPath = $resolveLocalUpload($fileRow['thumb_url'] ?? '');
+
+            if ($localMediaPath && is_file($localMediaPath)) @unlink($localMediaPath);
+            if ($localThumbPath && $localThumbPath !== $localMediaPath && is_file($localThumbPath)) @unlink($localThumbPath);
+        }
 
         http_response_code(200);
         echo json_encode([
             "success" => true,
             "message" => "Purged successfully from {$targetTable}.",
-            "deleted_count" => count($sanitizedIds)
+            "deleted_count" => $deletedCount,
+            "deleted_ids" => $deletedIds
         ]);
         exit();
 
     } catch (PDOException $ex) {
+        if ($db->inTransaction()) $db->rollBack();
         error_log("Database delete transaction error crash trace: " . $ex->getMessage());
         http_response_code(500);
         echo json_encode(["success" => false, "message" => "Transactional deletion database error."]);

@@ -288,6 +288,9 @@ export const NotebookListScreen = ({ navigation }: any) => {
         <View style={styles.container}>
             {/* Header with New List button */}
             <View style={styles.headerRow}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()}>
+                    <Text style={styles.backBtnText}>‹</Text>
+                </TouchableOpacity>
                 <Text style={styles.headerTitle}>📖 Notebooks</Text>
                 <TouchableOpacity
                     onPress={() => {
@@ -376,6 +379,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     headerTitle: { fontSize: 22, fontWeight: '700', color: '#FFFFFF' },
+    backBtnText: { color: '#FFFFFF', fontSize: 30, fontWeight: '500', paddingRight: 4 },
     addBtnText: { color: '#34D399', fontWeight: '700', fontSize: 15 },
     gridCard: {
         flex: 1,

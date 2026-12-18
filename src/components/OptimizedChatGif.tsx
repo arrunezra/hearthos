@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TouchableOpacity } from 'react-native'; // 🚀 Use basic button for just the icon element
+import { TouchableOpacity, useWindowDimensions } from 'react-native'; // 🚀 Use basic button for just the icon element
 import { Box, Text } from '@/src/components/HOSGluestackUI';
 import { scale, verticalScale, moderateScale } from '@/src/utils/scaling';
 import { Play, Pause } from 'lucide-react-native';
@@ -14,6 +14,7 @@ interface OptimizedChatGifProps {
 
 export const OptimizedChatGif = ({ mediaUrl, thumbUrl, timeString, isMe }: OptimizedChatGifProps) => {
     const [isPlaying, setIsPlaying] = useState(true);
+    const { width: viewportWidth } = useWindowDimensions();
 
     useEffect(() => {
         if (!isPlaying) return;
@@ -25,8 +26,8 @@ export const OptimizedChatGif = ({ mediaUrl, thumbUrl, timeString, isMe }: Optim
         return () => clearTimeout(timer);
     }, [isPlaying]);
 
-    const bubbleWidth = scale(220);
-    const bubbleHeight = verticalScale(180);
+    const bubbleWidth = Math.min(scale(220), Math.max(0, (viewportWidth - scale(32)) * 0.75));
+    const bubbleHeight = bubbleWidth * (180 / 220);
 
     return (
         /* 🎯 NO MORE TOP-LEVEL PRESSABLE HERE. 

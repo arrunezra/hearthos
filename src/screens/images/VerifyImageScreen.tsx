@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
     StyleSheet,
     FlatList,
@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trash2, CheckCircle2, Circle, X, Info } from 'lucide-react-native';
 import Gallery from 'react-native-awesome-gallery';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useFocusEffect } from '@react-navigation/native';
 
 // Core UI Framework Links
 import { Box, Text, HStack, VStack, Center } from '@/src/components/HOSGluestackUI';
@@ -51,6 +52,8 @@ export default function VerifyImageScreen({ route, navigation }: any) {
 
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const galleryRequestVersion = useRef(0);
 
     // 🚀 FIXED TRACKING PARAMETERS: Handle index bounds to enable layout swiping routines
     const [activeViewerIndex, setActiveViewerIndex] = useState<number | null>(null);
@@ -61,12 +64,14 @@ export default function VerifyImageScreen({ route, navigation }: any) {
 
     const userRoomTargetKey = targetUser?.displayName || targetUser?.email?.split('@')[0] || '';
 
+    // Keep screenshot blocking limited to this protected gallery while it is
+    // actually visible. A mounted-but-hidden route must not block My Images.
+    useFocusEffect(useCallback(() => {
+        void CaptureProtection.prevent({ screenshot: true, record: true, appSwitcher: true });
+        return () => { void CaptureProtection.allow(); };
+    }, []));
+
     useEffect(() => {
-        CaptureProtection.prevent({
-            screenshot: false,
-            record: false,
-            appSwitcher: false
-        });
         const handleAppStateChange = (nextAppState: AppStateStatus) => {
             if (nextAppState === 'inactive' || nextAppState === 'background') {
                 navigation.reset({
@@ -90,13 +95,13 @@ export default function VerifyImageScreen({ route, navigation }: any) {
 
         const subscription = AppState.addEventListener('change', handleAppStateChange);
         return () => {
-            CaptureProtection.allow();
             subscription.remove();
         }
     }, [navigation]);
 
     // API Call Pipeline
     const fetchGalleryImages = useCallback(async (pageNumber: number, clearExisting = false) => {
+        const requestVersion = galleryRequestVersion.current;
         try {
             if (pageNumber === 1) {
                 setLoading(true);
@@ -108,6 +113,7 @@ export default function VerifyImageScreen({ route, navigation }: any) {
                 `${API_BASE_URL}?action=fetch&tablename=${screen}&room_id=${encodeURIComponent(userRoomTargetKey)}&page=${pageNumber}&limit=${IMAGES_PER_PAGE}`
             );
 
+            if (requestVersion !== galleryRequestVersion.current) return;
             if (response.data && response.data.success) {
                 const fetchedItems: GalleryImage[] = response.data.data;
                 setImages((prev) => (clearExisting || pageNumber === 1) ? fetchedItems : [...prev, ...fetchedItems]);
@@ -116,10 +122,14 @@ export default function VerifyImageScreen({ route, navigation }: any) {
                 Alert.alert('Error', response.data.message || 'Failed to sync image payload database.');
             }
         } catch (err) {
-            console.error('Axios Fetch Error Trace:', err);
+            if (requestVersion === galleryRequestVersion.current) {
+                console.error('Axios Fetch Error Trace:', err);
+            }
         } finally {
-            setLoading(false);
-            setIsMoreLoading(false);
+            if (requestVersion === galleryRequestVersion.current) {
+                setLoading(false);
+                setIsMoreLoading(false);
+            }
         }
     }, [userRoomTargetKey]);
 
@@ -193,6 +203,8 @@ export default function VerifyImageScreen({ route, navigation }: any) {
                     text: 'Delete',
                     style: 'destructive',
                     onPress: async () => {
+                        if (isDeleting) return;
+                        setIsDeleting(true);
                         try {
                             setLoading(true);
                             const response = await axios.post(`${API_BASE_URL}?action=delete`, {
@@ -201,20 +213,31 @@ export default function VerifyImageScreen({ route, navigation }: any) {
                             });
 
                             if (response.data && response.data.success) {
-                                setImages((prev) => prev.filter((img) => !targetIdsToDelete.includes(img.id)));
+                                const deletedIds: string[] = Array.isArray(response.data.deleted_ids)
+                                    ? response.data.deleted_ids.map(String)
+                                    : [];
+                                if (deletedIds.length === 0) {
+                                    Alert.alert('Delete not confirmed', 'The server did not confirm that these images were removed. Refresh and try again.');
+                                    return;
+                                }
+
+                                // Invalidate any older page request so it cannot put deleted rows back.
+                                galleryRequestVersion.current += 1;
+                                setImages((prev) => prev.filter((img) => !deletedIds.includes(img.id)));
                                 exitSelectionModePipeline();
                                 if (activeViewerIndex !== null) setActiveViewerIndex(null);
-
-                                if (images.length - targetIdsToDelete.length < 6) {
-                                    setPage(1);
-                                    fetchGalleryImages(1, true);
+                                setPage(1);
+                                if (deletedIds.length < targetIdsToDelete.length) {
+                                    Alert.alert('Some images were not deleted', `${deletedIds.length} of ${targetIdsToDelete.length} images were removed.`);
                                 }
+                                void fetchGalleryImages(1, true);
                             } else {
                                 Alert.alert('Operation Blocked', response.data.message || 'Deletion error encountered.');
                             }
                         } catch (err) {
                             Alert.alert('Network Error', 'Failed to transmit structural destruction frames.');
                         } finally {
+                            setIsDeleting(false);
                             setLoading(false);
                         }
                     }
@@ -249,8 +272,8 @@ export default function VerifyImageScreen({ route, navigation }: any) {
                             </TouchableOpacity>
                             <Text style={styles.headerTitle}>{selectedIds.length} Selected</Text>
                         </HStack>
-                        <TouchableOpacity onPress={() => handleDeleteTrigger()}>
-                            <Trash2 color="#EF4444" size={moderateScale(22)} />
+                        <TouchableOpacity disabled={isDeleting} onPress={() => handleDeleteTrigger()}>
+                            {isDeleting ? <ActivityIndicator size="small" color="#EF4444" /> : <Trash2 color="#EF4444" size={moderateScale(22)} />}
                         </TouchableOpacity>
                     </>
                 ) : (

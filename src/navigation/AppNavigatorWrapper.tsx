@@ -1,11 +1,34 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { getFirestore, collection, query, where, onSnapshot } from '@react-native-firebase/firestore';
+import { getInitialNotification, getMessaging, onNotificationOpenedApp } from '@react-native-firebase/messaging';
 
 export default function AppNavigatorWrapper({ children, currentUser }: any) {
     const navigation = useNavigation<any>();
     // 🧠 Keep track of the current room to prevent multiple navigation triggers
     const currentActiveRoom = useRef<string | null>(null);
+    const notificationCallRoomId = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (!currentUser?.uid) return;
+        const messaging = getMessaging();
+
+        const markNotificationCall = (message: any) => {
+            if (message?.data?.type !== 'incoming-call' || typeof message.data.roomId !== 'string') return;
+            notificationCallRoomId.current = message.data.roomId;
+            const state = navigation.getState?.();
+            const currentRoute = state?.routes?.[state.index];
+            if (currentRoute?.name === 'CallScreen' && currentRoute.params?.roomId === message.data.roomId) {
+                navigation.setParams({ requireDoubleTap: true });
+            }
+        };
+
+        void getInitialNotification(messaging).then(markNotificationCall).catch(error => {
+            console.warn('[Call notification] Could not read launch notification:', error);
+        });
+        const unsubscribeOpened = onNotificationOpenedApp(messaging, markNotificationCall);
+        return unsubscribeOpened;
+    }, [currentUser?.uid, navigation]);
 
     useEffect(() => {
         if (!currentUser?.uid) return;
@@ -25,26 +48,39 @@ export default function AppNavigatorWrapper({ children, currentUser }: any) {
                 return;
             }
 
-            const activeCallDoc = snapshot.docs[0];
-            const callData = activeCallDoc.data();
-            const currentRoomId = activeCallDoc.id;
+            const ringingCalls = snapshot.docs
+                .map(callDoc => ({ id: callDoc.id, data: callDoc.data() }))
+                .filter(call => call.data.status === 'ringing' && call.data.callerId && call.data.receiverId)
+                .sort((a, b) => (b.data.createdAt?.toMillis?.() ?? 0) - (a.data.createdAt?.toMillis?.() ?? 0));
+            const activeCall = ringingCalls[0];
+            if (!activeCall) {
+                currentActiveRoom.current = null;
+                return;
+            }
 
-            // 🛑 If the call was ended or rejected, reset our tracking reference
-            if (callData.status === 'ended' || callData.status === 'rejected') {
+            const callData = activeCall.data;
+            const currentRoomId = activeCall.id;
+            const createdAt = callData.createdAt?.toMillis?.();
+            // Do not resurrect abandoned call records after the caller's app has gone away.
+            if (createdAt && Date.now() - createdAt > 90_000) {
                 currentActiveRoom.current = null;
                 return;
             }
 
             // 🎯 Handle the incoming ring state transitions safely
-            if (callData.status === 'ringing' && currentActiveRoom.current !== currentRoomId) {
+            const navigationState = navigation.getState?.();
+            const currentRoute = navigationState?.routes?.[navigationState.index];
+            if (currentActiveRoom.current !== currentRoomId && currentRoute?.name !== 'CallScreen') {
                 currentActiveRoom.current = currentRoomId;
-
-                // console.log(`[Call System] Routing incoming call event for room: ${currentRoomId}`);
 
                 navigation.navigate('CallScreen', {
                     roomId: currentRoomId,
                     isVideoCall: callData.isVideoCall,
-                    isIncoming: true // 📞 Shows Accept/Decline button layouts
+                    isIncoming: true,
+                    requireDoubleTap: notificationCallRoomId.current === currentRoomId,
+                    callerId: callData.callerId,
+                    receiverId: callData.receiverId,
+                    callerName: callData.callerName || 'Unknown caller',
                 });
             }
 

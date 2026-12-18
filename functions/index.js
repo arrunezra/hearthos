@@ -127,6 +127,45 @@ exports.notifyOnNewChatMessage = onDocumentCreated(
   },
 );
 
+exports.notifyOnIncomingCall = onDocumentCreated(
+  'calls/{roomId}',
+  async event => {
+    const call = event.data?.data();
+    const callerId = call?.callerId;
+    const recipientId = call?.receiverId;
+    if (call?.status !== 'ringing' || !callerId || !recipientId || callerId === recipientId) return;
+
+    const title = 'HearthOS';
+    const body = 'Tap to check what’s new.';
+    const successfulDevices = await sendToUserDevices(
+      recipientId,
+      { title, body },
+      {
+        type: 'incoming-call',
+        roomId: event.params.roomId,
+        callerId,
+        receiverId: recipientId,
+        isVideoCall: call.isVideoCall === true ? 'true' : 'false',
+        notificationTag: `hearthos_call_${event.params.roomId}`,
+      },
+      'incoming-calls',
+    );
+
+    if (successfulDevices > 0) {
+      await recordNotification(recipientId, 'call', title, body, {
+        roomId: event.params.roomId,
+        callerId,
+      });
+    }
+
+    logger.info('Incoming call push sent', {
+      roomId: event.params.roomId,
+      recipientId,
+      successfulDevices,
+    });
+  },
+);
+
 exports.sendAdminCustomPush = onDocumentCreated(
   { document: 'adminPushRequests/{requestId}', timeoutSeconds: 300 },
   async event => {

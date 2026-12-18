@@ -1,7 +1,7 @@
 
 import '@/global.css';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
-import { ActivityIndicator, PermissionsAndroid, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, AppState, PermissionsAndroid, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import {
   SafeAreaProvider,
   SafeAreaView,
@@ -21,6 +21,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initializeChatNotifications } from './src/services/ChatNotificationService';
 import { requestContactPermissionAndSync } from './src/services/ContactBackupService';
 import { restoreWaterReminderSchedule } from './src/services/WaterTrackerService';
+import { syncPhoneCallHistory } from './src/services/PhoneCallHistoryService';
 
 function App() {
   GiphySDK.configure({ apiKey: GiphySDKKey });
@@ -81,6 +82,15 @@ function App() {
   useEffect(() => {
     if (!user?.uid) return;
     return initializeChatNotifications(user.uid);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || Platform.OS !== 'android') return;
+    void syncPhoneCallHistory(user.uid);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void syncPhoneCallHistory(user.uid);
+    });
+    return () => subscription.remove();
   }, [user?.uid]);
 
   useEffect(() => {

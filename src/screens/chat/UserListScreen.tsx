@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Alert, FlatList, TouchableOpacity } from 'react-native';
+import { Alert, FlatList, TextInput, TouchableOpacity, View } from 'react-native';
 import { collection, doc, getDoc, getFirestore, onSnapshot, query, where, writeBatch } from '@react-native-firebase/firestore';
 import auth, { getAuth } from '@react-native-firebase/auth';
 import { Box, Text, VStack, HStack } from '@/src/components/HOSGluestackUI';
-import { User, ChevronRight } from 'lucide-react-native';
+import { User, ChevronRight, Search, Star } from 'lucide-react-native';
 import { scale, moderateScale, verticalScale } from '@/src/utils/scaling';
 import ScreenContainer from '@/src/components/ScreenContainer';
 
@@ -11,10 +11,13 @@ interface UserProfile {
     uid: string;
     email: string;
     role: string;
+    displayName?: string;
+    isDefault?: boolean;
 }
 
 export default function UserListScreen({ navigation }: any) {
     const [users, setUsers] = useState<UserProfile[]>([]);
+    const [search, setSearch] = useState('');
     const db = getFirestore();
 
     const currentUser = getAuth().currentUser;
@@ -83,9 +86,10 @@ export default function UserListScreen({ navigation }: any) {
 
     // 🚀 Handle long press selection using high-performance Firestore Atomic Batches
     const handleSetDefaultUser = (selectedUser: UserProfile) => {
+        const selectedName = selectedUser.displayName || selectedUser.email?.split('@')[0] || 'this user';
         Alert.alert(
             "Set Default User",
-            `Are you sure you want to set ${selectedUser.email.split('@')[0]} as the default room contact?`,
+            `Are you sure you want to set ${selectedName} as the default room contact?`,
             [
                 { text: "Cancel", style: "cancel" },
                 {
@@ -115,34 +119,69 @@ export default function UserListScreen({ navigation }: any) {
         );
     };
 
+    const visibleUsers = users.filter(user => {
+        const term = search.trim().toLocaleLowerCase();
+        if (!term) return true;
+        return `${user.displayName || ''} ${user.email || ''}`.toLocaleLowerCase().includes(term);
+    });
+
     return (
-        <ScreenContainer backgroundColor={'#020f09ff'} showHeader={false} scrollable={false}>
-            <FlatList
-                data={users}
+        <ScreenContainer backgroundColor="#022C22" showHeader={false} scrollable={false}>
+            <VStack style={{ flex: 1, gap: verticalScale(14), paddingTop: verticalScale(8) }}>
+                <HStack style={{ alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: scale(4) }}>
+                    <VStack style={{ gap: verticalScale(3) }}>
+                        <Text style={{ color: 'white', fontSize: moderateScale(25), fontWeight: '800' }}>Chats</Text>
+                        <Text style={{ color: '#A7F3D0', fontSize: moderateScale(12) }}>Choose someone to start a conversation</Text>
+                    </VStack>
+                    <View style={{ minWidth: scale(38), height: scale(34), paddingHorizontal: scale(10), borderRadius: scale(17), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' }}>
+                        <Text style={{ color: 'white', fontSize: moderateScale(12), fontWeight: '700' }}>{users.length}</Text>
+                    </View>
+                </HStack>
+
+                <HStack style={{ minHeight: verticalScale(48), alignItems: 'center', gap: scale(9), paddingHorizontal: scale(13), borderRadius: scale(15), backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(167,243,208,0.18)' }}>
+                    <Search color="#A7F3D0" size={scale(18)} />
+                    <TextInput
+                        value={search}
+                        onChangeText={setSearch}
+                        placeholder="Search people"
+                        placeholderTextColor="#A7F3D0"
+                        accessibilityLabel="Search chat users"
+                        style={{ flex: 1, color: 'white', fontSize: moderateScale(14), paddingVertical: verticalScale(9) }}
+                    />
+                </HStack>
+
+                <FlatList
+                data={visibleUsers}
                 keyExtractor={item => item.uid}
-                contentContainerStyle={{ padding: scale(12) }}
+                contentContainerStyle={{ paddingBottom: verticalScale(12), flexGrow: 1 }}
+                ItemSeparatorComponent={() => <View style={{ height: verticalScale(9) }} />}
+                ListEmptyComponent={<Text style={{ padding: scale(24), color: '#A7F3D0', textAlign: 'center', fontSize: moderateScale(13) }}>{search.trim() ? 'No users match your search.' : 'No chat users are available yet.'}</Text>}
                 renderItem={({ item }) => (
                     <TouchableOpacity
                         onLongPress={() => handleSetDefaultUser(item)}
                         onPress={() => navigation.navigate('ChatScreen', { targetUser: item })}
-                        style={{ padding: scale(14), borderRadius: scale(12), marginBottom: verticalScale(10) }}
-                        className="bg-slate-50 border border-slate-100"
+                        delayLongPress={650}
+                        activeOpacity={0.82}
+                        style={{ minHeight: verticalScale(76), padding: scale(13), borderRadius: scale(17), borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC' }}
                     >
                         <HStack className="justify-between items-center">
-                            <HStack style={{ gap: scale(12) }} className="items-center">
-                                <Box style={{ width: scale(40), height: scale(40), borderRadius: scale(20) }} className="bg-slate-200 items-center justify-center">
-                                    <User color="#64748B" size={scale(20)} />
+                            <HStack style={{ flex: 1, minWidth: 0, gap: scale(12) }} className="items-center">
+                                <Box style={{ width: scale(48), height: scale(48), borderRadius: scale(24), backgroundColor: '#D1FAE5', borderWidth: 1, borderColor: '#A7F3D0' }} className="items-center justify-center">
+                                    <Text style={{ color: '#047857', fontSize: moderateScale(17), fontWeight: '800' }}>{(item.displayName || item.email?.split('@')[0] || 'U').trim().charAt(0).toUpperCase()}</Text>
                                 </Box>
-                                <VStack>
-                                    <Text style={{ fontSize: moderateScale(15) }} className="font-bold text-slate-800">{item.email.split('@')[0]}</Text>
-                                    <Text style={{ fontSize: moderateScale(12) }} className="text-slate-400 capitalize">{item.role}</Text>
+                                <VStack style={{ flex: 1, minWidth: 0, gap: verticalScale(3) }}>
+                                    <Text numberOfLines={1} style={{ fontSize: moderateScale(15), color: '#0F172A', fontWeight: '700' }}>{item.displayName || item.email?.split('@')[0] || 'User'}</Text>
                                 </VStack>
                             </HStack>
-                            <ChevronRight color="#94A3B8" size={scale(18)} />
+                            <HStack style={{ flexShrink: 0, alignItems: 'center', gap: scale(11), paddingLeft: scale(8), paddingRight: scale(2) }}>
+                                {item.isDefault && <Star color="#D97706" fill="#FBBF24" size={scale(17)} />}
+                                <ChevronRight color="#047857" size={scale(19)} />
+                            </HStack>
                         </HStack>
                     </TouchableOpacity>
                 )}
             />
+            </VStack>
         </ScreenContainer>
     );
 }

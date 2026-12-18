@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import FastImage from '@d11/react-native-fast-image';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Copy, Trash2, Languages, Play } from 'lucide-react-native';
@@ -26,6 +26,7 @@ export interface MessageItem {
         senderId: string;
         text?: string;
         mediaUrl?: string;
+        mediaType?: string;
     };
     isDeletedByUser?: boolean;
     mediaType?: string;
@@ -51,9 +52,6 @@ interface ChatMessageBubbleProps {
     onVideoPress: (url: string | null) => void;
     onDownloadPress: (item: MessageItem) => void;
     downloadingProgress?: number;
-    // 🚀 SETTING-BASED READ RECEIPT PROP
-    readReceiptsEnabled?: boolean;
-    isShowReadReceipt?: boolean;
 }
 
 const ChatMessageBubble = ({
@@ -70,9 +68,8 @@ const ChatMessageBubble = ({
     onVideoPress,
     onDownloadPress,
     downloadingProgress,
-    readReceiptsEnabled = true, // Defaults to true if omitted
-    isShowReadReceipt = false
 }: ChatMessageBubbleProps) => {
+    const { width: viewportWidth } = useWindowDimensions();
     const isMe = item.senderId === currentUserId;
     const hasReply = !!item.replyTo;
     const isMedia = !!item.mediaUrl;
@@ -85,6 +82,9 @@ const ChatMessageBubble = ({
     const emojiStatus = !isMedia && !isDeletedByUser ? checkEmojiOnlyString(item.text) : { isEmojiOnly: false, count: 0 };
     const renderBigEmojiStyle = emojiStatus.isEmojiOnly && emojiStatus.count <= 3;
     const [stickerPlayKey, setStickerPlayKey] = useState<number>(0);
+    const maxBubbleWidth = Math.max(0, (viewportWidth - scale(32)) * 0.75);
+    const mediaWidth = Math.min(scale(220), maxBubbleWidth);
+    const mediaHeight = mediaWidth * (180 / 220);
 
     const handleToggleTranslation = async () => {
         if (isTranslating) return;
@@ -138,7 +138,7 @@ const ChatMessageBubble = ({
 
     // 🚀 READ / SEEN TICK INDICATOR RENDERER
     const renderMessageStatus = () => {
-        if (!isMe || !isShowReadReceipt) return null; // Only show ticks for outgoing messages
+        if (!isMe) return null; // Only show ticks for outgoing messages
 
         if (item.isUploading) {
             return (
@@ -150,16 +150,8 @@ const ChatMessageBubble = ({
 
         const isMessageRead = item.status === 'read' || item.isRead;
 
-        // If user disabled read receipts in settings -> render gray double tick (✓✓)
-        if (!readReceiptsEnabled) {
-            return (
-                <Text style={{ fontSize: moderateScale(8), color: '#94A3B8' }}>
-                    ✓✓
-                </Text>
-            );
-        }
-
-        // If read receipts are enabled -> Blue tick for 'read', Gray double tick for 'sent/delivered'
+        // The recipient's preference controls whether `isRead` is updated.
+        // Until then, show sent/delivered in gray; show read in blue.
         return (
             <Text
                 style={{
@@ -224,38 +216,59 @@ const ChatMessageBubble = ({
                                 onPress={() => onReplyClick(item.replyTo!.messageId)}
                                 activeOpacity={0.9}
                                 style={{
-                                    backgroundColor: isMe ? 'rgba(0, 0, 0, 0.15)' : 'rgba(0, 0, 0, 0.06)',
-                                    borderRadius: scale(8),
-                                    padding: scale(8),
-                                    borderLeftWidth: 3,
-                                    borderLeftColor: '#E65100',
+                                    backgroundColor: isMe ? 'rgba(0, 0, 0, 0.20)' : 'rgba(0, 0, 0, 0.12)',
+                                    borderRadius: scale(10),
+                                    paddingHorizontal: scale(9),
+                                    paddingVertical: scale(7),
+                                    borderLeftWidth: scale(3),
+                                    borderLeftColor: '#FDBA74',
                                     marginTop: isMedia ? scale(8) : 0,
                                     marginHorizontal: isMedia ? scale(8) : 0,
                                     marginBottom: verticalScale(4),
+                                    maxWidth: '100%',
                                 }}
                             >
-                                <Text style={{ fontSize: moderateScale(12), color: '#E65100' }} className="font-bold">
+                                <Text numberOfLines={1} style={{ fontSize: moderateScale(11), color: '#FDBA74' }} className="font-bold">
                                     {item.replyTo.senderId === currentUserId ? "You" : "Contact"}
                                 </Text>
                                 <Text
                                     numberOfLines={1}
-                                    style={{ fontSize: moderateScale(13) }}
-                                    className={isMe ? "text-white/60" : "text-slate-300"}
+                                    style={{ fontSize: moderateScale(12), color: isMe ? '#E2E8F0' : '#CBD5E1' }}
                                 >
-                                    {item.replyTo.mediaUrl ? "🎬 [Media Context]" : item.replyTo.text}
+                                    {item.replyTo.mediaUrl
+                                        ? (item.replyTo.mediaType?.startsWith('video/') ? 'Video attachment' : 'Photo or media attachment')
+                                        : (item.replyTo.text?.trim() || 'Message')}
                                 </Text>
                             </TouchableOpacity>
                         )}
 
                         {isSticker ? (
-                            <AnimatedStickerItem
-                                mediaUrl={item.mediaUrl!}
-                                originalEmojiText={item.originalEmoji}
-                                timeString={timeString}
-                                isMe={isMe}
-                                playKey={stickerPlayKey}
-                                mediaType={item.mediaType}
-                            />
+                            <>
+                                <AnimatedStickerItem
+                                    mediaUrl={item.mediaUrl!}
+                                    originalEmojiText={item.originalEmoji}
+                                    isMe={isMe}
+                                    playKey={stickerPlayKey}
+                                    mediaType={item.mediaType}
+                                    maxSize={Math.max(0, maxBubbleWidth - scale(16))}
+                                />
+                                <HStack style={{
+                                    alignSelf: isMe ? 'flex-end' : 'flex-start',
+                                    alignItems: 'center',
+                                    gap: scale(4),
+                                    marginTop: verticalScale(3),
+                                    marginHorizontal: scale(8),
+                                    paddingHorizontal: scale(7),
+                                    paddingVertical: verticalScale(3),
+                                    borderRadius: scale(10),
+                                    backgroundColor: 'rgba(0,0,0,0.38)',
+                                }}>
+                                    <Text style={{ fontSize: moderateScale(10), color: '#E2E8F0' }}>
+                                        {timeString}
+                                    </Text>
+                                    {renderMessageStatus()}
+                                </HStack>
+                            </>
                         ) : isMedia ? (
                             <Box style={{
                                 position: 'relative',
@@ -273,7 +286,7 @@ const ChatMessageBubble = ({
                                         isMe={isMe}
                                     />
                                 ) : (
-                                    <Box style={{ position: 'relative', width: scale(220), height: verticalScale(180) }}>
+                                    <Box style={{ position: 'relative', width: mediaWidth, height: mediaHeight }}>
                                         <FastImage
                                             source={{ uri: item.mediaUrl! }}
                                             style={{ width: '100%', height: '100%' }}
@@ -374,12 +387,7 @@ const ChatMessageBubble = ({
                                 position: 'relative',
                                 flexDirection: 'column',
                                 justifyContent: 'flex-end',
-                                // 🚀 1. Give enough right padding so the time badge never overlaps text
-                                paddingRight: isMe
-                                    ? (isShowReadReceipt ? scale(48) : scale(38))
-                                    : scale(40),
-                                //paddingBottom: verticalScale(1),
-                                // 🚀 2. Increase minWidth so short texts ("Hi", "Dei") don't squeeze the time container
+                                maxWidth: '100%',
                                 minWidth: isMe ? scale(68) : scale(70),
                             }}>
                                 {/* Message Text */}
@@ -390,6 +398,7 @@ const ChatMessageBubble = ({
                                         marginBottom: verticalScale(2),
                                         flexShrink: 1,
                                         flexWrap: 'wrap',
+                                        maxWidth: '100%',
                                     }}
                                     className={isMe ? "text-white font-medium" : "text-slate-100 font-medium"}
                                 >
@@ -398,12 +407,11 @@ const ChatMessageBubble = ({
 
                                 {/* Absolute Timestamp + Read Ticks */}
                                 <Box style={{
-                                    position: 'absolute',
-                                    bottom: verticalScale(-6),
-                                    right: 0,
                                     flexDirection: 'row',
                                     alignItems: 'center',
+                                    alignSelf: 'flex-end',
                                     gap: scale(3),
+                                    marginTop: verticalScale(1),
                                 }}>
                                     {/* 🚀 3. Prevents "6 AM" from wrapping into "6 A" and "M" */}
                                     <Text
@@ -546,7 +554,6 @@ export default React.memo(ChatMessageBubble, (prevProps, nextProps) => {
         prevProps.onDeleteTrigger === nextProps.onDeleteTrigger &&
         // 🚀 Add read state & settings equality checks
         prevProps.item.isRead === nextProps.item.isRead &&
-        prevProps.item.status === nextProps.item.status &&
-        prevProps.readReceiptsEnabled === nextProps.readReceiptsEnabled
+        prevProps.item.status === nextProps.item.status
     );
 });
