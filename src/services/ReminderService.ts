@@ -1,76 +1,71 @@
-// import notifee, { TriggerType, TimestampTrigger, AndroidImportance, EventType } from '@notifee/react-native';
-// import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import notifee, {
+  AlarmType, AndroidCategory, AndroidImportance, AndroidNotificationSetting,
+  AuthorizationStatus, EventType, TriggerType,
+} from '@notifee/react-native';
+import { Platform } from 'react-native';
 
-// class ReminderService {
-//     constructor() {
-//         this.bootstrap();
-//         this.setupEventObservers();
-//     }
+export interface Reminder {
+  id: string;
+  reason: string;
+  timestamp: number;
+}
 
-//     private async bootstrap() {
-//         if (Platform.OS === 'android') {
-//             // Standard channel registration for Android 8.0+
-//             await notifee.createChannel({
-//                 id: 'notes-reminders',
-//                 name: 'Notes & Reminders',
-//                 importance: AndroidImportance.HIGH,
-//                 sound: 'default',
-//             });
-//         }
-//     }
+const storageKey = (owner: string) => `hearthos.reminders.v1.${owner}`;
+const channelId = 'reminder-alarms-v1';
 
-//     /**
-//      * 🚀 NEW IN V9+: Unified Foreground/Background UI Interaction Listeners
-//      */
-//     private setupEventObservers() {
-//         // Foreground Event Monitoring Hook
-//         notifee.onForegroundEvent(({ type, detail }) => {
-//             switch (type) {
-//                 case EventType.PRESS:
-//                     console.log('User interacted with reminder in foreground:', detail.notification);
-//                     break;
-//                 case EventType.DISMISSED:
-//                     console.log('Notification dismissed by user');
-//                     break;
-//             }
-//         });
-//     }
+export async function loadReminders(owner: string): Promise<Reminder[]> {
+  const stored = await AsyncStorage.getItem(storageKey(owner));
+  if (!stored) return [];
+  const parsed = JSON.parse(stored);
+  return Array.isArray(parsed)
+    ? parsed.filter((item): item is Reminder =>
+      typeof item?.id === 'string' && typeof item.reason === 'string' && Number.isFinite(item.timestamp))
+    : [];
+}
 
-//     /**
-//      * Schedules an absolute local hardware timestamp alarm trigger.
-//      */
-//     public async scheduleReminder(id: string, title: string, body: string, timestampMs: number) {
-//         // Request runtime permissions (Handles mandatory runtime prompt required for Android 13+)
-//         await notifee.requestPermission();
+export function saveReminders(owner: string, reminders: Reminder[]): Promise<void> {
+  return AsyncStorage.setItem(storageKey(owner), JSON.stringify(reminders));
+}
 
-//         const trigger: TimestampTrigger = {
-//             type: TriggerType.TIMESTAMP,
-//             timestamp: timestampMs,
-//             alarmManager: {
-//                 allowWhileIdle: true, // 🔋 CRITICAL: Forces execution during Doze/Power-saving modes
-//             },
-//         };
+export async function scheduleReminder(reminder: Reminder): Promise<void> {
+  const settings = await notifee.requestPermission();
+  if (settings.authorizationStatus !== AuthorizationStatus.AUTHORIZED &&
+      settings.authorizationStatus !== AuthorizationStatus.PROVISIONAL) {
+    throw new Error('Allow notifications in device settings to receive reminders.');
+  }
+  if (Platform.OS === 'android' && settings.android.alarm === AndroidNotificationSetting.DISABLED) {
+    throw new Error('Allow Alarms & reminders in Android settings, then save again.');
+  }
+  if (Platform.OS === 'android') {
+    await notifee.createChannel({
+      id: channelId, name: 'Reminder alarms', importance: AndroidImportance.HIGH,
+      sound: 'default', vibration: true,
+    });
+  }
+  await notifee.createTriggerNotification({
+    id: reminder.id,
+    title: 'Reminder alarm',
+    body: reminder.reason,
+    android: {
+      channelId, category: AndroidCategory.ALARM, loopSound: true, ongoing: true,
+      color: '#10B981', smallIcon: 'ic_reminder_bell',
+      pressAction: { id: 'default' },
+      actions: [{ title: 'Stop alarm', icon: 'ic_reminder_stop', pressAction: { id: 'stop-reminder' } }],
+    },
+  }, {
+    type: TriggerType.TIMESTAMP,
+    timestamp: reminder.timestamp,
+    ...(Platform.OS === 'android' ? { alarmManager: { type: AlarmType.SET_EXACT_AND_ALLOW_WHILE_IDLE } } : {}),
+  });
+}
 
-//         await notifee.createTriggerNotification(
-//             {
-//                 id: id,
-//                 title: title,
-//                 body: body,
-//                 android: {
-//                     channelId: 'notes-reminders',
-//                     smallIcon: 'ic_launcher', // Ensure this match your project res/drawable icon resource string name
-//                     pressAction: {
-//                         id: 'default',
-//                     },
-//                 },
-//             },
-//             trigger
-//         );
-//     }
+export async function cancelReminder(id: string): Promise<void> {
+  await notifee.cancelNotification(id);
+}
 
-//     public async cancelReminder(id: string) {
-//         await notifee.cancelNotification(id);
-//     }
-// }
-
-// export const reminderService = new ReminderService();
+export async function handleReminderEvent({ type, detail }: { type: EventType; detail: { pressAction?: { id: string }; notification?: { id?: string } } }) {
+  if (type === EventType.ACTION_PRESS && detail.pressAction?.id === 'stop-reminder' && detail.notification?.id) {
+    await cancelReminder(detail.notification.id);
+  }
+}

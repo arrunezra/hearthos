@@ -438,7 +438,7 @@ export default function CalculatorScreen() {
     return (
         <ScreenContainer showLogo={true} showHeader={true} showRightIcon={true} showBackButton={false}
             headerTitle="KG Price Tool" headerTheme="green" scrollable={true} role={role} backgroundColor='#043125ff'>
-            <VStack style={{ marginTop: verticalScale(8), paddingHorizontal: scale(16), gap: verticalScale(24) }} className="w-full max-w-sm mx-auto">
+            <VStack style={{ width: '100%', maxWidth: 560, alignSelf: 'center', marginTop: 8, paddingHorizontal: 12, gap: 22 }}>
 
                 {/* Upper Branding Bar Container */}
                 <HStack className="justify-between items-center mt-2">
@@ -483,6 +483,9 @@ export default function CalculatorScreen() {
                                     }}
                                 >
                                     <Text
+                                        numberOfLines={1}
+                                        adjustsFontSizeToFit
+                                        minimumFontScale={0.8}
                                         style={{ fontSize: moderateScale(13), fontWeight: isActive ? '700' : '600' }}
                                         className={isActive ? "text-white" : "text-slate-200"}
                                     >

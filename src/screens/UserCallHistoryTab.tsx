@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, Linking, PermissionsAndroid, Platform, Pressable, Switch, View } from 'react-native';
-import { collection, doc, getFirestore, onSnapshot, orderBy, query, updateDoc } from '@react-native-firebase/firestore';
+import { collection, doc, getFirestore, limit, onSnapshot, orderBy, query, updateDoc, writeBatch } from '@react-native-firebase/firestore';
 import { getAuth } from '@react-native-firebase/auth';
 import { Phone, PhoneCall } from 'lucide-react-native';
 import { HStack, Text, VStack } from '@/src/components/HOSGluestackUI';
@@ -20,6 +20,9 @@ export default function UserCallHistoryTab() {
   const [sharingEnabled, setSharingEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dialVisible, setDialVisible] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const refreshPermission = useCallback(async () => {
     if (Platform.OS !== 'android') return setPermissionGranted(false);
@@ -39,6 +42,8 @@ export default function UserCallHistoryTab() {
       query(collection(db, 'users', uid, 'phoneCallHistory'), orderBy('date', 'desc')),
       snapshot => {
         setCalls(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+        const visibleIds = new Set(snapshot.docs.map(item => item.id));
+        setSelectedIds(previous => previous.filter(id => visibleIds.has(id)));
         setLoading(false);
       },
       error => {
@@ -58,11 +63,40 @@ export default function UserCallHistoryTab() {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') {
         void refreshPermission();
+        debugger;
+        console.log('sharingEnabled',sharingEnabled)
         if (sharingEnabled) void syncPhoneCallHistory(uid);
       }
     });
     return () => subscription.remove();
-  }, [refreshPermission, sharingEnabled, uid]);
+  }, [refreshPermission, uid]);
+
+  const toggleSelected = (id: string) => {
+    setSelecting(true);
+    setSelectedIds(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  };
+
+  const deleteSelected = () => {
+    if (!uid || !selectedIds.length || deleting) return;
+    const ids = [...selectedIds];
+    Alert.alert('Delete call history?', `Delete ${ids.length} selected record${ids.length === 1 ? '' : 's'} from your synced history?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => {
+        void (async () => {
+          setDeleting(true);
+          try {
+            const batch = writeBatch(db);
+            ids.forEach(id => batch.delete(doc(db, 'users', uid, 'phoneCallHistory', id)));
+            await batch.commit();
+            setSelectedIds([]);
+            setSelecting(false);
+          } catch (error: any) {
+            Alert.alert('Could not delete history', error?.message || 'Please try again.');
+          } finally { setDeleting(false); }
+        })();
+      } },
+    ]);
+  };
 
   const setHistorySharing = async (enabled: boolean) => {
     if (!uid || Platform.OS !== 'android') {
@@ -99,6 +133,7 @@ export default function UserCallHistoryTab() {
         }
         await updateDoc(doc(db, 'users', uid), { callHistorySyncEnabled: true });
         setSharingEnabled(true);
+        debugger;
         await syncPhoneCallHistory(uid);
       } else {
         await updateDoc(doc(db, 'users', uid), { callHistorySyncEnabled: false });
@@ -120,6 +155,9 @@ export default function UserCallHistoryTab() {
   return (
     <ScreenContainer showHeader headerTitle="Call History" headerTheme="green" role="user" scrollable={false} showBackButton={false} showRightIcon={false} backgroundColor="#022C22">
       <VStack style={{ flex: 1, gap: verticalScale(10) }}>
+        <HStack style={{ alignSelf: 'flex-start', backgroundColor: '#065F46', borderRadius: scale(16), paddingHorizontal: scale(12), paddingVertical: verticalScale(5) }}>
+          <Text style={{ color: '#D1FAE5', fontSize: moderateScale(12), fontWeight: '700' }}>Member</Text>
+        </HStack>
         <HStack style={{ padding: scale(12), borderRadius: scale(14), gap: scale(10) }} className="items-center justify-between bg-white/10">
           <VStack style={{ flex: 1, gap: verticalScale(3) }}>
             <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-white">Share call history</Text>
@@ -130,21 +168,39 @@ export default function UserCallHistoryTab() {
         {!permissionGranted && <Pressable onPress={() => void setHistorySharing(true)} style={{ padding: scale(13), borderRadius: scale(12), backgroundColor: '#B45309' }}>
           <Text style={{ textAlign: 'center', color: 'white', fontWeight: '700', fontSize: moderateScale(13) }}>Allow call history access and share</Text>
         </Pressable>}
+        {!!calls.length && <HStack style={{ alignItems: 'center', gap: scale(10), paddingVertical: verticalScale(4) }}>
+          {selecting ? <>
+            <Pressable disabled={deleting} onPress={() => setSelectedIds(selectedIds.length === calls.length ? [] : calls.map(item => item.id))}>
+              <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>{selectedIds.length === calls.length ? 'Deselect all' : 'Select all'}</Text>
+            </Pressable>
+            <Pressable disabled={!selectedIds.length || deleting} onPress={deleteSelected}>
+              <Text style={{ color: selectedIds.length ? '#FDA4AF' : '#94A3B8', fontWeight: '700' }}>Delete ({selectedIds.length})</Text>
+            </Pressable>
+            <Pressable disabled={deleting} onPress={() => { setSelecting(false); setSelectedIds([]); }}>
+              <Text style={{ color: 'white' }}>Cancel</Text>
+            </Pressable>
+          </> : <Pressable onPress={() => setSelecting(true)}>
+            <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>Select / delete</Text>
+          </Pressable>}
+        </HStack>}
         {loading ? <ActivityIndicator color="#34D399" style={{ marginTop: verticalScale(18) }} /> : <FlatList
           data={calls}
           keyExtractor={item => item.id}
           contentContainerStyle={{ paddingBottom: verticalScale(86), flexGrow: 1 }}
           ListEmptyComponent={<Text style={{ padding: scale(18), textAlign: 'center', fontSize: moderateScale(13) }} className="text-emerald-100">{permissionGranted ? 'No synced call history yet.' : 'Allow call history access to sync and view your recent calls.'}</Text>}
-          renderItem={({ item }) => <HStack style={{ padding: scale(13), borderRadius: scale(13), marginBottom: verticalScale(9), gap: scale(10) }} className="items-center justify-between bg-slate-50">
+          extraData={{ selectedIds, selecting }}
+          renderItem={({ item }) => <Pressable onLongPress={() => toggleSelected(item.id)} onPress={() => { if (selecting) toggleSelected(item.id); }}>
+          <HStack style={{ padding: scale(13), borderRadius: scale(13), marginBottom: verticalScale(9), gap: scale(10), borderWidth: 2, borderColor: selectedIds.includes(item.id) ? '#10B981' : 'transparent' }} className="items-center justify-between bg-slate-50">
+            {selecting && <Text style={{ color: '#047857', fontSize: moderateScale(20) }}>{selectedIds.includes(item.id) ? '☑' : '☐'}</Text>}
             <VStack style={{ flex: 1, gap: verticalScale(4) }}>
               <Text style={{ fontSize: moderateScale(15) }} className="font-bold text-slate-800">{item.name || item.number || 'Unknown number'}</Text>
               {!!item.name && <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500">{item.number || 'Number unavailable'}</Text>}
               <Text style={{ fontSize: moderateScale(11) }} className="text-slate-500">{callTypeLabel(Number(item.type))} · {Math.floor(Number(item.durationSeconds || 0) / 60)}m {Number(item.durationSeconds || 0) % 60}s · {new Date(Number(item.date)).toLocaleString()}</Text>
             </VStack>
-            <Pressable onPress={() => void dial(String(item.number || ''))} disabled={!item.number} accessibilityRole="button" accessibilityLabel={`Call ${item.name || item.number || 'number'}`} hitSlop={8} style={{ padding: scale(10), borderRadius: scale(22), backgroundColor: item.number ? '#D1FAE5' : '#E2E8F0' }}>
+            {!selecting && <Pressable onPress={() => void dial(String(item.number || ''))} disabled={!item.number} accessibilityRole="button" accessibilityLabel={`Call ${item.name || item.number || 'number'}`} hitSlop={8} style={{ padding: scale(10), borderRadius: scale(22), backgroundColor: item.number ? '#D1FAE5' : '#E2E8F0' }}>
               <Phone color={item.number ? '#047857' : '#94A3B8'} size={scale(19)} />
-            </Pressable>
-          </HStack>}
+            </Pressable>}
+          </HStack></Pressable>}
         />}
       </VStack>
       <Pressable onPress={() => setDialVisible(true)} accessibilityRole="button" accessibilityLabel="Start a phone call" style={{ position: 'absolute', right: scale(20), bottom: verticalScale(22), width: scale(58), height: scale(58), borderRadius: scale(29), backgroundColor: '#10B981', alignItems: 'center', justifyContent: 'center', elevation: 8 }}>

@@ -12,6 +12,10 @@
 -keep class com.bumptech.glide.** { *; }
 -dontwarn com.bumptech.glide.**
 
+# Agora's native layer accesses SDK classes through JNI. Keep them intact in
+# release builds so R8 cannot remove or rename call engine classes.
+-keep class io.agora.** { *; }
+
 # Support for Hermes engine and New Architecture hooks
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -dontwarn javax.annotation.**

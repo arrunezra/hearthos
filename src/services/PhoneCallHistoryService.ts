@@ -20,7 +20,9 @@ export async function syncPhoneCallHistory(userId: string): Promise<void> {
     if (profile.data()?.callHistorySyncEnabled !== true) return;
     const lastSync = profile.data()?.callHistoryLastSyncAt?.toMillis?.() || 0;
     const records: any[] = await reader.getCallLogs();
-    const recordsToUpload = records.filter(record => Number(record.date) >= Math.max(0, lastSync - 120000));
+    // Records at or before the last successful sync have already been processed.
+    const recordsToUpload = records.filter(record => Number(record.date) > lastSync).slice(0, 50);
+    //const recordsToUpload = records.slice(0, 100);
     for (let start = 0; start < recordsToUpload.length; start += 450) {
       const batch = writeBatch(db);
       recordsToUpload.slice(start, start + 450).forEach(record => {

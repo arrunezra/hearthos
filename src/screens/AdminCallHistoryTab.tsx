@@ -105,6 +105,9 @@ export default function AdminCallHistoryTab() {
 
   return (
     <ScreenContainer showHeader headerTitle="Call History" headerTheme="green" role="admin" scrollable={false} showBackButton={false} showRightIcon={false} backgroundColor="#022C22">
+      {!accessDenied && <HStack style={{ alignSelf: 'flex-start', backgroundColor: '#065F46', borderRadius: scale(16), paddingHorizontal: scale(12), paddingVertical: verticalScale(5), marginBottom: verticalScale(10) }}>
+        <Text style={{ color: '#D1FAE5', fontSize: moderateScale(12), fontWeight: '700' }}>Admin</Text>
+      </HStack>}
       {accessDenied ? <VStack style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: verticalScale(9) }}>
         <Text style={{ color: 'white', fontSize: moderateScale(17), fontWeight: '700' }}>Admin access required</Text>
         <Text style={{ color: '#A7F3D0', textAlign: 'center', fontSize: moderateScale(13) }}>Sign in with an administrator account to view users’ shared call history.</Text>

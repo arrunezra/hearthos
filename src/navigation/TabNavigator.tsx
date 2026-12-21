@@ -1,12 +1,13 @@
 // src/navigation/AppNavigator.tsx
 import React, { useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Calculator, BookCheck, Droplets, MessageCircle, PhoneCall } from 'lucide-react-native';
+import { Calculator, BookCheck, Bell, Droplets, MessageCircle, PhoneCall } from 'lucide-react-native';
 import { getAuth } from '@react-native-firebase/auth';
 import { doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import CalculatorScreen from '../screens/CalculatorScreen';
 import NotesSummaryScreen from '../screens/notes/NotesSummaryScreen';
 import WaterTrackerScreen from '../screens/WaterTrackerScreen';
+import ReminderScreen from '../screens/ReminderScreen';
 import UserCallHistoryTab from '../screens/UserCallHistoryTab';
 import AdminCallHistoryTab from '../screens/AdminCallHistoryTab';
 import DirectChatTab from '../screens/DirectChatTab';
@@ -80,6 +81,7 @@ export function TabNavigator({ currentUser: appUser }: any) {
                         case 'Calculator': return <Calculator color={color} size={size} />;
                         case 'Tasks': return <BookCheck color={color} size={size} />;
                         case 'Water': return <Droplets color={color} size={size} />;
+                        case 'Reminder': return <Bell color={color} size={size} />;
                         case 'Calls': return <PhoneCall color={color} size={size} />;
                         case 'Chat': return <MessageCircle color={color} size={size} />;
                         default: return <Calculator color={color} size={size} />;
@@ -90,6 +92,7 @@ export function TabNavigator({ currentUser: appUser }: any) {
             <Tab.Screen name="Calculator" component={CalculatorScreen} options={{ title: 'KG Price Tool' }} />
             <Tab.Screen name="Tasks" component={NotesSummaryScreen} options={{ title: 'Task' }} />
             <Tab.Screen name="Water" component={WaterTrackerScreen} options={{ title: 'Water' }} />
+            <Tab.Screen name="Reminder" component={ReminderScreen} options={{ title: 'Reminder' }} />
             {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
                 name="Calls"
                 component={accountRole === 'admin' ? AdminCallHistoryTab : UserCallHistoryTab}

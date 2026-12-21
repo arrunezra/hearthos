@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StatusBar, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFirestore, doc, onSnapshot, serverTimestamp, updateDoc } from '@react-native-firebase/firestore';
@@ -27,6 +27,31 @@ const formatDuration = (totalSeconds: number) => {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
+// Keep native video views stable while the duration updates independently.
+const CallVideo = React.memo(function CallVideo({ uid, local = false, style }: {
+    uid: number;
+    local?: boolean;
+    style: React.ComponentProps<typeof RtcSurfaceView>['style'];
+}) {
+    const canvas = useMemo(() => ({
+        uid,
+        sourceType: local ? VideoSourceType.VideoSourceCameraPrimary : VideoSourceType.VideoSourceRemote,
+    }), [uid, local]);
+    return <RtcSurfaceView canvas={canvas} style={style} />;
+});
+
+function CallDuration({ startedAt, video = false }: { startedAt: number | null; video?: boolean }) {
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        if (!startedAt) return;
+        setNow(Date.now());
+        const interval = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(interval);
+    }, [startedAt]);
+    const seconds = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+    return <Text numberOfLines={1} style={video ? styles.videoDuration : styles.duration}>{formatDuration(seconds)}</Text>;
+}
+
 export default function CallScreen({ route, navigation }: any) {
     const {
         roomId,
@@ -46,7 +71,6 @@ export default function CallScreen({ route, navigation }: any) {
     const [hasAccepted, setHasAccepted] = useState(!isIncoming);
     const [isConnected, setIsConnected] = useState(false);
     const [connectedAtMs, setConnectedAtMs] = useState<number | null>(null);
-    const [callSeconds, setCallSeconds] = useState(0);
     const [peerName, setPeerName] = useState<string>(
         isIncoming ? (routeCallerName || 'Incoming caller') : (routeReceiverName || 'HearthOS user'),
     );
@@ -137,20 +161,6 @@ export default function CallScreen({ route, navigation }: any) {
     }, [db, finishLocally, isIncoming, roomId]);
 
     useEffect(() => {
-        if (!isConnected || !connectedAtMs) {
-            setCallSeconds(0);
-            return;
-        }
-
-        const updateDuration = () => {
-            setCallSeconds(Math.max(0, Math.floor((Date.now() - connectedAtMs) / 1000)));
-        };
-        updateDuration();
-        const interval = setInterval(updateDuration, 1000);
-        return () => clearInterval(interval);
-    }, [connectedAtMs, isConnected]);
-
-    useEffect(() => {
         if (!isConnected || !roomId) return;
         void startCallForegroundService(roomId, isVideoCall, peerName).catch(error => {
             console.error('[Call] Could not keep the call active while the screen is off:', error);
@@ -187,9 +197,9 @@ export default function CallScreen({ route, navigation }: any) {
             <StatusBar barStyle="light-content" backgroundColor="#031A15" />
 
             {isConnected && isVideoCall && remoteUid ? (
-                <RtcSurfaceView
+                <CallVideo
                     key={`remote-canvas-${remoteUid}`}
-                    canvas={{ uid: remoteUid, sourceType: VideoSourceType.VideoSourceRemote }}
+                    uid={remoteUid}
                     style={[StyleSheet.absoluteFill, { width, height }]}
                 />
             ) : (
@@ -201,7 +211,7 @@ export default function CallScreen({ route, navigation }: any) {
                     </Box>
                     <Text numberOfLines={1} style={styles.peerName}>{peerName}</Text>
                     <Text style={styles.callStatus}>{callStatus}</Text>
-                    {isConnected && <Text style={styles.duration}>{formatDuration(callSeconds)}</Text>}
+                    {isConnected && <CallDuration startedAt={connectedAtMs} />}
                     {isVideoCall && isConnected && !remoteUid && (
                         <Text style={styles.videoWaiting}>Waiting for video…</Text>
                     )}
@@ -210,16 +220,17 @@ export default function CallScreen({ route, navigation }: any) {
 
             {isConnected && isVideoCall && remoteUid && (
                 <Box style={[styles.videoPeerLabel, { top: insets.top + scale(12) }]}>
-                    <Text style={styles.videoPeerName}>{peerName}</Text>
-                    <Text style={styles.videoDuration}>{formatDuration(callSeconds)}</Text>
+                    <Text numberOfLines={1} style={styles.videoPeerName}>{peerName}</Text>
+                    <CallDuration startedAt={connectedAtMs} video />
                 </Box>
             )}
 
             {hasAccepted && isVideoCall && !isVideoDisabled && (
                 <Box style={[styles.pipFrame, { top: insets.top + scale(70) }]}>
-                    <RtcSurfaceView
+                    <CallVideo
                         key="local-preview"
-                        canvas={{ uid: 0, sourceType: VideoSourceType.VideoSourceCameraPrimary }}
+                        uid={0}
+                        local
                         style={styles.pipSurface}
                     />
                 </Box>
@@ -404,14 +415,24 @@ const styles = StyleSheet.create({
     videoPeerLabel: {
         position: 'absolute',
         left: scale(18),
+        maxWidth: '60%',
+        minWidth: scale(90),
+        alignItems: 'flex-start',
         zIndex: 5,
-        paddingHorizontal: scale(12),
-        paddingVertical: verticalScale(8),
+        paddingHorizontal: scale(14),
+        paddingVertical: verticalScale(10),
         borderRadius: scale(18),
         backgroundColor: 'rgba(0,0,0,0.45)',
     },
-    videoPeerName: { color: 'white', fontSize: moderateScale(12), fontWeight: '600' },
-    videoDuration: { color: '#D1FAE5', fontSize: moderateScale(11), marginTop: verticalScale(2) },
+    videoPeerName: { color: 'white', fontSize: moderateScale(14), fontWeight: '600', flexShrink: 0 },
+    videoDuration: {
+        color: '#D1FAE5',
+        fontSize: moderateScale(13),
+        fontVariant: ['tabular-nums'],
+        minWidth: scale(44),
+        flexShrink: 0,
+        marginTop: verticalScale(3),
+    },
     pipFrame: {
         position: 'absolute',
         right: scale(18),
