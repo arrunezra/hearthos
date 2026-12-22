@@ -9,6 +9,9 @@ import { cancelReminder, loadReminders, Reminder, saveReminders, scheduleReminde
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 const nextMinute = () => new Date((Math.floor(Date.now() / 60000) + 1) * 60000);
+const hour12 = (date: Date) => pad(date.getHours() % 12 || 12);
+const periodOf = (date: Date): 'AM' | 'PM' => date.getHours() < 12 ? 'AM' : 'PM';
+const timeLabel = (date: Date) => `${hour12(date)}:${pad(date.getMinutes())} ${periodOf(date)}`;
 const dateLabel = (date: Date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function ReminderScreen() {
@@ -17,8 +20,9 @@ export default function ReminderScreen() {
   const [reason, setReason] = useState('');
   const [day, setDay] = useState(() => dayStart(nextMinute()));
   const [month, setMonth] = useState(() => dayStart(nextMinute()));
-  const [hour, setHour] = useState(() => pad(nextMinute().getHours()));
+  const [hour, setHour] = useState(() => hour12(nextMinute()));
   const [minute, setMinute] = useState(() => pad(nextMinute().getMinutes()));
+  const [period, setPeriod] = useState<'AM' | 'PM'>(() => periodOf(nextMinute()));
   const [calendar, setCalendar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -35,10 +39,11 @@ export default function ReminderScreen() {
     if (busy || !ready) return;
     const h = Number(hour), m = Number(minute);
     if (!reason.trim()) { Alert.alert('Enter a reason'); return; }
-    if (!/^\d{1,2}$/.test(hour) || !/^\d{1,2}$/.test(minute) || h > 23 || m > 59) {
-      Alert.alert('Invalid time', 'Enter a 24-hour time from 00:00 to 23:59.'); return;
+    if (!/^\d{1,2}$/.test(hour) || !/^\d{1,2}$/.test(minute) || h < 1 || h > 12 || m > 59) {
+      Alert.alert('Invalid time', 'Enter an hour from 1 to 12 and minutes from 00 to 59.'); return;
     }
-    const timestamp = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m).getTime();
+    const hour24 = (h % 12) + (period === 'PM' ? 12 : 0);
+    const timestamp = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour24, m).getTime();
     if (timestamp <= Date.now()) { Alert.alert('Choose a future date and time'); return; }
     const item: Reminder = { id: `reminder-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, reason: reason.trim(), timestamp };
     setBusy(true);
@@ -50,7 +55,7 @@ export default function ReminderScreen() {
       setItems(updated);
       setReason('');
       const next = nextMinute();
-      setDay(dayStart(next)); setHour(pad(next.getHours())); setMinute(pad(next.getMinutes()));
+      setDay(dayStart(next)); setHour(hour12(next)); setMinute(pad(next.getMinutes())); setPeriod(periodOf(next));
       Alert.alert('Reminder saved', 'A sound notification is scheduled for the selected time.');
     } catch (error: any) {
       const message = error?.message || 'Please try again.';
@@ -95,11 +100,16 @@ export default function ReminderScreen() {
           <Pressable style={styles.inputRow} onPress={() => { setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setCalendar(true); }}>
             <Text style={styles.value}>{dateLabel(day)}</Text><CalendarDays color="#6EE7B7" size={20} />
           </Pressable>
-          <Text style={styles.label}>Time (24-hour)</Text>
+          <Text style={styles.label}>Time</Text>
           <View style={styles.timeRow}>
             <TextInput accessibilityLabel="Hour" value={hour} onChangeText={setHour} keyboardType="number-pad" maxLength={2} style={[styles.input, styles.timeInput]} />
             <Text style={styles.value}>:</Text>
             <TextInput accessibilityLabel="Minute" value={minute} onChangeText={setMinute} keyboardType="number-pad" maxLength={2} style={[styles.input, styles.timeInput]} />
+            <View style={styles.periodRow}>
+              {(['AM', 'PM'] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: period === value }} onPress={() => setPeriod(value)} style={[styles.periodButton, period === value && styles.chosenPeriod]}>
+                <Text style={styles.value}>{value}</Text>
+              </Pressable>)}
+            </View>
           </View>
           <Pressable disabled={busy || !ready} onPress={() => void add()} style={[styles.save, (busy || !ready) && { opacity: 0.55 }]}>
             <Text style={styles.saveText}>Set reminder</Text>
@@ -110,7 +120,7 @@ export default function ReminderScreen() {
         {items.map(item => <View key={item.id} style={styles.item}>
           <View style={{ flex: 1 }}>
             <Text style={styles.value}>{item.reason}</Text>
-            <Text style={styles.label}>{dateLabel(new Date(item.timestamp))} · {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{item.timestamp <= Date.now() ? ' · Due' : ''}</Text>
+            <Text style={styles.label}>{dateLabel(new Date(item.timestamp))} · {timeLabel(new Date(item.timestamp))}{item.timestamp <= Date.now() ? ' · Due' : ''}</Text>
           </View>
           <Pressable accessibilityLabel="Delete reminder" disabled={busy} onPress={() => remove(item)} style={{ padding: 10 }}><Trash2 color="#FDA4AF" size={20} /></Pressable>
         </View>)}
@@ -151,6 +161,9 @@ const styles = StyleSheet.create({
   value: { color: 'white', fontSize: 16 },
   timeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   timeInput: { width: 64, textAlign: 'center' },
+  periodRow: { flexDirection: 'row', backgroundColor: '#022C22', borderRadius: 10, padding: 3 },
+  periodButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 },
+  chosenPeriod: { backgroundColor: '#059669' },
   save: { backgroundColor: '#059669', borderRadius: 12, padding: 13, alignItems: 'center', marginTop: 4 },
   saveText: { color: 'white', fontWeight: '700', fontSize: 16 },
   item: { backgroundColor: '#064E3B', borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center' },

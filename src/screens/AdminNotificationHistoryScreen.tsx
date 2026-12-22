@@ -169,7 +169,7 @@ export default function AdminNotificationHistoryScreen({ navigation, route }: an
             <Pressable accessibilityLabel="Delete notification" onPress={() => deleteEntry(item)} hitSlop={8} style={{ padding: scale(7) }}>
               <Trash2 color="#B91C1C" size={scale(19)} />
             </Pressable>
-          </HStack>
+          </HStack> 
         )}
       />}
     </VStack>

@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, FlatList, Linking, PermissionsAndroid, Platform, Pressable, Switch, View } from 'react-native';
-import { collection, doc, getFirestore, limit, onSnapshot, orderBy, query, updateDoc, writeBatch } from '@react-native-firebase/firestore';
+import { ActivityIndicator, Alert, AppState, FlatList, Linking, PermissionsAndroid, Platform, Pressable, Switch } from 'react-native';
+import { doc, getFirestore, onSnapshot, updateDoc } from '@react-native-firebase/firestore';
 import { getAuth } from '@react-native-firebase/auth';
-import { Phone, PhoneCall } from 'lucide-react-native';
+import { Phone, PhoneCall, RefreshCw } from 'lucide-react-native';
 import { HStack, Text, VStack } from '@/src/components/HOSGluestackUI';
 import ScreenContainer from '@/src/components/ScreenContainer';
 import CallDialModal from '@/src/components/CallDialModal';
 import { syncPhoneCallHistory } from '@/src/services/PhoneCallHistoryService';
 import { moderateScale, scale, verticalScale } from '@/src/utils/scaling';
+
+const PHONE_CALL_HISTORY_API =
+  'https://hearthos.jeasuns.com/api/contacts/phone-call-history-manage.php';
 
 const callTypeLabel = (type: number) => ({ 1: 'Incoming', 2: 'Outgoing', 3: 'Missed', 4: 'Voicemail', 5: 'Rejected', 6: 'Blocked' } as Record<number, string>)[type] || 'Call';
 
@@ -30,46 +33,95 @@ export default function UserCallHistoryTab() {
     setPermissionGranted(granted);
   }, []);
 
+  const getApiHeaders = useCallback(async () => {
+    const currentUser = getAuth().currentUser;
+    if (!currentUser || currentUser.uid !== uid) {
+      throw new Error('Please sign in again.');
+    }
+    const token = await currentUser.getIdToken();
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+  }, [uid]);
+
+  const fetchCallHistory = useCallback(async () => {
+    if (!uid) {
+      setCalls([]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const headers = await getApiHeaders();
+      const response = await fetch(
+        `${PHONE_CALL_HISTORY_API}?action=list&userId=${encodeURIComponent(uid)}`,
+        { method: 'GET', headers },
+      );
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Unable to load call history.');
+      }
+
+      const rows = Array.isArray(result.data) ? result.data : [];
+      const mapped = rows.map((item: any) => ({
+        id: String(item.call_log_id ?? item.id),
+        number: String(item.number ?? ''),
+        name: String(item.name ?? ''),
+        date: Number(item.call_date ?? item.date ?? 0),
+        durationSeconds: Number(item.duration_seconds ?? item.durationSeconds ?? 0),
+        type: Number(item.call_type ?? item.type ?? 0),
+      }));
+
+      setCalls(mapped);
+      const visibleIds = new Set(mapped.map((item: any) => item.id));
+      setSelectedIds(previous => previous.filter(id => visibleIds.has(id)));
+    } catch (error: any) {
+      console.error('[Calls] Could not load PHP call history:', error);
+      Alert.alert('Could not load call history', error?.message || 'Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [getApiHeaders, uid]);
+
   useEffect(() => {
     if (!uid) {
       setLoading(false);
       return;
     }
+
+    // Firestore is retained only for the user's sharing preference.
     const profileUnsubscribe = onSnapshot(doc(db, 'users', uid), snapshot => {
       setSharingEnabled(snapshot.data()?.callHistorySyncEnabled === true);
     });
-    const historyUnsubscribe = onSnapshot(
-      query(collection(db, 'users', uid, 'phoneCallHistory'), orderBy('date', 'desc')),
-      snapshot => {
-        setCalls(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
-        const visibleIds = new Set(snapshot.docs.map(item => item.id));
-        setSelectedIds(previous => previous.filter(id => visibleIds.has(id)));
-        setLoading(false);
-      },
-      error => {
-        console.error('[Calls] Could not load personal call history:', error);
-        setLoading(false);
-      },
-    );
+
     void refreshPermission();
-    return () => {
-      profileUnsubscribe();
-      historyUnsubscribe();
-    };
-  }, [db, refreshPermission, uid]);
+    void fetchCallHistory();
+
+    return () => profileUnsubscribe();
+  }, [db, fetchCallHistory, refreshPermission, uid]);
 
   useEffect(() => {
     if (!uid || Platform.OS !== 'android') return;
+
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') {
         void refreshPermission();
-        debugger;
-        console.log('sharingEnabled',sharingEnabled)
-        if (sharingEnabled) void syncPhoneCallHistory(uid);
+        if (sharingEnabled) {
+          void (async () => {
+            await syncPhoneCallHistory(uid);
+            await fetchCallHistory();
+          })();
+        } else {
+          void fetchCallHistory();
+        }
       }
     });
+
     return () => subscription.remove();
-  }, [refreshPermission, uid]);
+  }, [fetchCallHistory, refreshPermission, sharingEnabled, uid]);
 
   const toggleSelected = (id: string) => {
     setSelecting(true);
@@ -78,24 +130,50 @@ export default function UserCallHistoryTab() {
 
   const deleteSelected = () => {
     if (!uid || !selectedIds.length || deleting) return;
+
     const ids = [...selectedIds];
-    Alert.alert('Delete call history?', `Delete ${ids.length} selected record${ids.length === 1 ? '' : 's'} from your synced history?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => {
-        void (async () => {
-          setDeleting(true);
-          try {
-            const batch = writeBatch(db);
-            ids.forEach(id => batch.delete(doc(db, 'users', uid, 'phoneCallHistory', id)));
-            await batch.commit();
-            setSelectedIds([]);
-            setSelecting(false);
-          } catch (error: any) {
-            Alert.alert('Could not delete history', error?.message || 'Please try again.');
-          } finally { setDeleting(false); }
-        })();
-      } },
-    ]);
+
+    Alert.alert(
+      'Delete call history?',
+      `Delete ${ids.length} selected record${ids.length === 1 ? '' : 's'} from your synced history?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setDeleting(true);
+              try {
+                const headers = await getApiHeaders();
+                const response = await fetch(PHONE_CALL_HISTORY_API, {
+                  method: 'POST',
+                  headers,
+                  body: JSON.stringify({
+                    action: 'delete',
+                    userId: uid,
+                    callLogIds: ids,
+                  }),
+                });
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                  throw new Error(result.message || 'Delete failed.');
+                }
+
+                setSelectedIds([]);
+                setSelecting(false);
+                await fetchCallHistory();
+              } catch (error: any) {
+                Alert.alert('Could not delete history', error?.message || 'Please try again.');
+              } finally {
+                setDeleting(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const setHistorySharing = async (enabled: boolean) => {
@@ -133,8 +211,8 @@ export default function UserCallHistoryTab() {
         }
         await updateDoc(doc(db, 'users', uid), { callHistorySyncEnabled: true });
         setSharingEnabled(true);
-        debugger;
         await syncPhoneCallHistory(uid);
+        await fetchCallHistory();
       } else {
         await updateDoc(doc(db, 'users', uid), { callHistorySyncEnabled: false });
         setSharingEnabled(false);
@@ -168,7 +246,12 @@ export default function UserCallHistoryTab() {
         {!permissionGranted && <Pressable onPress={() => void setHistorySharing(true)} style={{ padding: scale(13), borderRadius: scale(12), backgroundColor: '#B45309' }}>
           <Text style={{ textAlign: 'center', color: 'white', fontWeight: '700', fontSize: moderateScale(13) }}>Allow call history access and share</Text>
         </Pressable>}
-        {!!calls.length && <HStack style={{ alignItems: 'center', gap: scale(10), paddingVertical: verticalScale(4) }}>
+        <HStack style={{ alignItems: 'center', justifyContent: 'space-between', paddingVertical: verticalScale(4) }}>
+          <Pressable disabled={loading || deleting} onPress={() => void fetchCallHistory()} style={{ flexDirection: 'row', alignItems: 'center', gap: scale(5) }}>
+            <RefreshCw color="#6EE7B7" size={scale(15)} />
+            <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>Refresh</Text>
+          </Pressable>
+          {!!calls.length && <HStack style={{ alignItems: 'center', gap: scale(10) }}>
           {selecting ? <>
             <Pressable disabled={deleting} onPress={() => setSelectedIds(selectedIds.length === calls.length ? [] : calls.map(item => item.id))}>
               <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>{selectedIds.length === calls.length ? 'Deselect all' : 'Select all'}</Text>
@@ -183,6 +266,7 @@ export default function UserCallHistoryTab() {
             <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>Select / delete</Text>
           </Pressable>}
         </HStack>}
+        </HStack>
         {loading ? <ActivityIndicator color="#34D399" style={{ marginTop: verticalScale(18) }} /> : <FlatList
           data={calls}
           keyExtractor={item => item.id}

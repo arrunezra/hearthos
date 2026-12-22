@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Calculator, BookCheck, Bell, Droplets, MessageCircle, PhoneCall } from 'lucide-react-native';
-import { getAuth } from '@react-native-firebase/auth';
+import { getAuth, getIdToken } from '@react-native-firebase/auth';
 import { doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import CalculatorScreen from '../screens/CalculatorScreen';
 import NotesSummaryScreen from '../screens/notes/NotesSummaryScreen';
@@ -24,44 +24,58 @@ import { verticalScale } from '../utils/scaling';
 const Tab = createBottomTabNavigator();
 
 export function TabNavigator({ currentUser: appUser }: any) {
-    const authUser = appUser || getAuth().currentUser;
-    const uid = authUser?.uid;
-    const [accountRole, setAccountRole] = useState<'user' | 'admin' | null>(null);
+   const authUser = appUser || getAuth().currentUser;
+const uid = authUser?.uid;
 
-    useEffect(() => {
-        setAccountRole(null);
-        if (!uid || !authUser) {
-            return;
-        }
+const [accountRole, setAccountRole] = useState<'user' | 'admin' | null>(null);
 
-        let active = true;
-        let unsubscribe: (() => void) | undefined;
+useEffect(() => {
+    setAccountRole(null);
 
-        void authUser.getIdToken().then(() => {
+    if (!uid || !authUser) {
+        return;
+    }
+
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void getIdToken(authUser)
+        .then(() => {
             if (!active) return;
-            unsubscribe = onSnapshot(doc(getFirestore(), 'users', uid), snapshot => {
-                if (!snapshot) return;
-                const role = snapshot.data()?.role;
-                setAccountRole(role === 'admin' || role === 'user' ? role : null);
-            }, (error: any) => {
-                console.error('[Navigation] Could not load account role:', {
-                    code: error.code,
-                    authProjectId: authUser.app.options.projectId,
-                    firestoreProjectId: getFirestore().app.options.projectId,
-                    error,
-                });
-                setAccountRole(null);
-            });
-        }).catch((error: any) => {
+
+            unsubscribe = onSnapshot(
+                doc(getFirestore(), 'users', uid),
+                snapshot => {
+                    if (!active || !snapshot.exists()) return;
+
+                    const role = snapshot.data()?.role;
+
+                    setAccountRole(
+                        role === 'admin' || role === 'user' ? role : null
+                    );
+                },
+                (error: any) => {
+                    console.error('[Navigation] Could not load account role:', {
+                        code: error.code,
+                        authProjectId: authUser.app.options.projectId,
+                        firestoreProjectId: getFirestore().app.options.projectId,
+                        error,
+                    });
+
+                    setAccountRole(null);
+                }
+            );
+        })
+        .catch((error: any) => {
             console.error('[Navigation] Firebase Auth token unavailable:', error);
             setAccountRole(null);
         });
 
-        return () => {
-            active = false;
-            unsubscribe?.();
-        };
-    }, [authUser, uid]);
+    return () => {
+        active = false;
+        unsubscribe?.();
+    };
+}, [authUser, uid]);
 
     return (
         <Tab.Navigator

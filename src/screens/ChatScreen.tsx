@@ -1129,6 +1129,9 @@ export default function ChatScreen({ route, navigation }: any) {
                                             style={{ flex: 1 }}
                                             onMediaSelect={handleGiphyMediaSelect}
                                         />
+                                        <Text style={{ color: '#A7BEB6', fontSize: moderateScale(11), textAlign: 'center', paddingVertical: 4 }}>
+                                            Powered by GIPHY
+                                        </Text>
                                     </VStack>
                                 )}
 
@@ -1267,6 +1270,9 @@ export default function ChatScreen({ route, navigation }: any) {
                                 style={{ flex: 1 }}
                                 onMediaSelect={handleGiphyMediaSelect}
                             />
+                            <Text style={{ color: '#A7BEB6', fontSize: moderateScale(11), textAlign: 'center', paddingVertical: 4 }}>
+                                Powered by GIPHY
+                            </Text>
                         </Box>
                     </SafeAreaView>
                 </Modal>
@@ -1386,7 +1392,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                 <Text style={{ color: '#FFFFFF', fontSize: moderateScale(16), fontWeight: '500' }}>Voice Call</Text>
                             </TouchableOpacity>
 
-                            {/* {showTempAdminRole && <TouchableOpacity
+                            {showTempAdminRole && <TouchableOpacity
                                 onPress={() => {
                                     setCallMenuVisible(false);
                                     handleExportAndDeleteOldHistory();
@@ -1398,7 +1404,7 @@ export default function ChatScreen({ route, navigation }: any) {
                                 </Center>
                                 <Text style={{ color: '#FFFFFF', fontSize: moderateScale(16), fontWeight: '500' }}>Export & Delete Old Records</Text>
                             </TouchableOpacity>
-                            } */}
+                            }
                         </Box>
                     </Pressable>
                 </Modal>
