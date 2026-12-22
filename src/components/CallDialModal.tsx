@@ -47,7 +47,20 @@ export default function CallDialModal({ visible, onClose }: Props) {
       }
 
       const loadedContacts = await Contacts.getAllWithoutPhotos();
-      setContacts(loadedContacts.filter(contact => (contact.phoneNumbers || []).some(item => item.number?.trim())));
+      const seenNumbers = new Set<string>();
+      const uniqueContacts = loadedContacts
+        .sort((a, b) => getContactName(a).localeCompare(getContactName(b), undefined, { sensitivity: 'base', numeric: true }))
+        .map(contact => ({
+          ...contact,
+          phoneNumbers: (contact.phoneNumbers || []).filter(phone => {
+            const key = (phone.number || '').replace(/\D/g, '');
+            if (!key || seenNumbers.has(key)) return false;
+            seenNumbers.add(key);
+            return true;
+          }),
+        }))
+        .filter(contact => contact.phoneNumbers.length > 0);
+      setContacts(uniqueContacts);
     } catch (error) {
       console.error('[Call dialer] Could not load device contacts:', error);
       setLoadError('Could not load contacts. Check Contacts access and try again.');

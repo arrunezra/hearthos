@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, Linking, PermissionsAndroid, Platform, Pressable, Switch } from 'react-native';
 import { doc, getFirestore, onSnapshot, updateDoc } from '@react-native-firebase/firestore';
-import { getAuth } from '@react-native-firebase/auth';
+import { getAuth, getIdToken } from '@react-native-firebase/auth';
 import { Phone, PhoneCall, RefreshCw } from 'lucide-react-native';
 import { HStack, Text, VStack } from '@/src/components/HOSGluestackUI';
 import ScreenContainer from '@/src/components/ScreenContainer';
@@ -38,20 +38,43 @@ export default function UserCallHistoryTab() {
     if (!currentUser || currentUser.uid !== uid) {
       throw new Error('Please sign in again.');
     }
-    const token = await currentUser.getIdToken();
+    const token = await getIdToken(currentUser);
     return {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     };
   }, [uid]);
+useEffect(() => {
+  console.log('UserCallHistoryTab mounted');
 
-  const fetchCallHistory = useCallback(async () => {
+  loadCallHistory();
+
+}, []);
+const loadCallHistory = async () => {
+  console.log('loadCallHistory called');
+
+  try {
+    const user = getAuth().currentUser;
+
+    if (!user) {
+      console.log('Firebase user not found');
+      return;
+    }
+
+    console.log('Calling call history API');
+
+    // Existing PHP API fetch code here
+
+  } catch (error) {
+    console.log('Call history API error:', error);
+  }
+};
+  const fetchCallHistory = useCallback(async () => { 
     if (!uid) {
       setCalls([]);
       setLoading(false);
       return;
-    }
-
+    } 
     try {
       setLoading(true);
       const headers = await getApiHeaders();
@@ -92,11 +115,12 @@ export default function UserCallHistoryTab() {
       return;
     }
 
-    // Firestore is retained only for the user's sharing preference.
+    // Firestore is used ONLY for callHistorySyncEnabled preference.
     const profileUnsubscribe = onSnapshot(doc(db, 'users', uid), snapshot => {
       setSharingEnabled(snapshot.data()?.callHistorySyncEnabled === true);
-    });
-
+    }, error => {
+      console.error('[Calls] Could not read sharing preference:', error);
+    }); 
     void refreshPermission();
     void fetchCallHistory();
 

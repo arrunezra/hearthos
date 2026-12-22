@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import notifee from '@notifee/react-native';
 import { getAuth } from '@react-native-firebase/auth';
-import { Bell, CalendarDays, Trash2 } from 'lucide-react-native';
+import { Bell, CalendarDays, ChevronRight, Trash2 } from 'lucide-react-native';
 import ScreenContainer from '@/src/components/ScreenContainer';
-import { cancelReminder, loadReminders, Reminder, saveReminders, scheduleReminder } from '@/src/services/ReminderService';
+import { cancelReminder, deleteReminder, loadReminders, Reminder, saveReminder, scheduleReminder } from '@/src/services/ReminderService';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -18,6 +18,8 @@ export default function ReminderScreen() {
   const owner = getAuth().currentUser?.uid || 'guest';
   const [items, setItems] = useState<Reminder[]>([]);
   const [reason, setReason] = useState('');
+  const [reasonHeight, setReasonHeight] = useState(46);
+  const [selectedReminder, setSelectedReminder] = useState<Reminder | null>(null);
   const [day, setDay] = useState(() => dayStart(nextMinute()));
   const [month, setMonth] = useState(() => dayStart(nextMinute()));
   const [hour, setHour] = useState(() => hour12(nextMinute()));
@@ -30,8 +32,10 @@ export default function ReminderScreen() {
   useEffect(() => {
     let active = true;
     setReady(false);
+    setItems([]);
+    if (owner === 'guest') return () => { active = false; };
     void loadReminders(owner).then(data => { if (active) { setItems(data); setReady(true); } })
-      .catch(() => { if (active) Alert.alert('Could not load reminders'); });
+      .catch(error => { if (active) Alert.alert('Could not load reminders', error?.message); });
     return () => { active = false; };
   }, [owner]);
 
@@ -50,10 +54,11 @@ export default function ReminderScreen() {
     try {
       await scheduleReminder(item);
       const updated = [...items, item].sort((a, b) => a.timestamp - b.timestamp);
-      try { await saveReminders(owner, updated); }
+      try { await saveReminder(owner, item); }
       catch (error) { await cancelReminder(item.id); throw error; }
       setItems(updated);
       setReason('');
+      setReasonHeight(46);
       const next = nextMinute();
       setDay(dayStart(next)); setHour(hour12(next)); setMinute(pad(next.getMinutes())); setPeriod(periodOf(next));
       Alert.alert('Reminder saved', 'A sound notification is scheduled for the selected time.');
@@ -75,10 +80,10 @@ export default function ReminderScreen() {
         if (busy) return;
         setBusy(true);
         try {
-          await cancelReminder(item.id);
+          await deleteReminder(owner, item.id);
           const updated = items.filter(value => value.id !== item.id);
-          await saveReminders(owner, updated);
           setItems(updated);
+          await cancelReminder(item.id);
         } catch { Alert.alert('Could not delete reminder', 'Please try again.'); }
         finally { setBusy(false); }
       })();
@@ -95,7 +100,14 @@ export default function ReminderScreen() {
         <View style={styles.card}>
           <View style={styles.heading}><Bell color="#6EE7B7" size={22} /><Text style={styles.title}>New reminder</Text></View>
           <Text style={styles.label}>Reason</Text>
-          <TextInput value={reason} onChangeText={setReason} placeholder="What should I remember?" placeholderTextColor="#94A3B8" maxLength={200} style={styles.input} />
+          <TextInput
+            accessibilityLabel="Reminder reason"
+            value={reason} onChangeText={setReason} placeholder="What should I remember?"
+            placeholderTextColor="#94A3B8" maxLength={200} multiline
+            scrollEnabled={reasonHeight >= 180}
+            onContentSizeChange={event => setReasonHeight(Math.min(180, Math.max(46, Math.ceil(event.nativeEvent.contentSize.height))))}
+            style={[styles.input, styles.reasonInput, { height: reasonHeight }]}
+          />
           <Text style={styles.label}>Date</Text>
           <Pressable style={styles.inputRow} onPress={() => { setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setCalendar(true); }}>
             <Text style={styles.value}>{dateLabel(day)}</Text><CalendarDays color="#6EE7B7" size={20} />
@@ -117,14 +129,36 @@ export default function ReminderScreen() {
         </View>
         <Text style={styles.title}>Your reminders</Text>
         {!items.length && ready && <Text style={styles.label}>No reminders yet.</Text>}
+        {owner === 'guest' && <Text style={styles.label}>Sign in to save reminders.</Text>}
         {items.map(item => <View key={item.id} style={styles.item}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.value}>{item.reason}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`View reminder: ${item.reason}`} onPress={() => setSelectedReminder(item)} style={styles.itemContent}>
+            <Text style={styles.value} numberOfLines={2}>{item.reason}</Text>
             <Text style={styles.label}>{dateLabel(new Date(item.timestamp))} · {timeLabel(new Date(item.timestamp))}{item.timestamp <= Date.now() ? ' · Due' : ''}</Text>
-          </View>
+          </Pressable>
+          <Pressable accessibilityLabel="View reminder details" onPress={() => setSelectedReminder(item)} style={{ padding: 8 }}><ChevronRight color="#6EE7B7" size={20} /></Pressable>
           <Pressable accessibilityLabel="Delete reminder" disabled={busy} onPress={() => remove(item)} style={{ padding: 10 }}><Trash2 color="#FDA4AF" size={20} /></Pressable>
         </View>)}
       </ScrollView>
+      <Modal visible={!!selectedReminder} transparent animationType="fade" onRequestClose={() => setSelectedReminder(null)}>
+        <View style={styles.overlay}>
+          {selectedReminder && <View style={styles.detailCard}>
+            <View style={styles.heading}><Bell color="#6EE7B7" size={22} /><Text style={styles.title}>Reminder details</Text></View>
+            <ScrollView style={styles.detailScroll} contentContainerStyle={styles.detailContent}>
+              <Text style={styles.label}>Reason</Text>
+              <Text selectable style={styles.detailReason}>{selectedReminder.reason}</Text>
+              <Text style={styles.label}>Date</Text>
+              <Text style={styles.value}>{dateLabel(new Date(selectedReminder.timestamp))}</Text>
+              <Text style={styles.label}>Time</Text>
+              <Text style={styles.value}>{timeLabel(new Date(selectedReminder.timestamp))}</Text>
+              <Text style={styles.label}>Status</Text>
+              <Text style={styles.value}>{selectedReminder.timestamp <= Date.now() ? 'Due' : 'Upcoming'}</Text>
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={() => setSelectedReminder(null)} style={styles.save}>
+              <Text style={styles.saveText}>Close</Text>
+            </Pressable>
+          </View>}
+        </View>
+      </Modal>
       <Modal visible={calendar} transparent animationType="fade" onRequestClose={() => setCalendar(false)}>
         <View style={styles.overlay}><View style={styles.calendar}>
           <View style={styles.monthRow}>
@@ -157,6 +191,7 @@ const styles = StyleSheet.create({
   title: { color: 'white', fontSize: 19, fontWeight: '700' },
   label: { color: '#A7F3D0', fontSize: 13, marginTop: 3 },
   input: { backgroundColor: '#022C22', borderRadius: 10, paddingHorizontal: 12, minHeight: 46, color: 'white', fontSize: 16 },
+  reasonInput: { textAlignVertical: 'top', paddingTop: 12, paddingBottom: 10 },
   inputRow: { backgroundColor: '#022C22', borderRadius: 10, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   value: { color: 'white', fontSize: 16 },
   timeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -167,6 +202,11 @@ const styles = StyleSheet.create({
   save: { backgroundColor: '#059669', borderRadius: 12, padding: 13, alignItems: 'center', marginTop: 4 },
   saveText: { color: 'white', fontWeight: '700', fontSize: 16 },
   item: { backgroundColor: '#064E3B', borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center' },
+  itemContent: { flex: 1 },
+  detailCard: { backgroundColor: '#064E3B', borderRadius: 18, padding: 18, maxHeight: '80%', gap: 12 },
+  detailScroll: { flexGrow: 0 },
+  detailContent: { gap: 8 },
+  detailReason: { color: 'white', fontSize: 17, lineHeight: 25, backgroundColor: '#022C22', borderRadius: 10, padding: 12 },
   overlay: { flex: 1, backgroundColor: '#0009', justifyContent: 'center', padding: 22 },
   calendar: { backgroundColor: '#064E3B', borderRadius: 18, padding: 16 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

@@ -21,6 +21,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initializeChatNotifications } from './src/services/ChatNotificationService';
 import { requestContactPermissionAndSync } from './src/services/ContactBackupService';
 import { restoreWaterReminderSchedule } from './src/services/WaterTrackerService';
+import { restoreReminderSchedule } from './src/services/ReminderService';
 import { syncPhoneCallHistory } from './src/services/PhoneCallHistoryService';
 
 function App() {
@@ -45,6 +46,13 @@ function App() {
       console.error('[Water reminder] Could not restore local schedule:', error);
     });
   }, []);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    void restoreReminderSchedule(user.uid).catch(error => {
+      console.error('[Reminder] Could not restore schedule:', error);
+    });
+  }, [user?.uid]);
 
   const requestPermissions = async () => {
     if (Platform.OS === 'android') {

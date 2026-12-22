@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'; // 🎯 Added useState here
 import { Modal, Platform, Pressable, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
-import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker, Contact, History, Send, Phone, Image as GalleryImage, NotebookIcon } from 'lucide-react-native';
+import { Menu, Bell, ChevronLeft, Search, X, LogOut, Navigation, User2, Navigation2, Settings, Sticker, Contact, History, Send, Image as GalleryImage, NotebookIcon } from 'lucide-react-native';
 import FastImage from '@d11/react-native-fast-image';
 import { Box, Heading, HStack, Text, VStack } from './HOSGluestackUI';
 import { Icon } from './HOSIconUI';
@@ -144,10 +144,6 @@ const HeaderSession = ({
         {renderMenuRow('gallery', 'Gallery', GalleryImage, '#4F46E5', '#EEF2FF', () => {
             setIsMenuOpen(false);
             navigation.navigate('GalleryView');
-        })}
-        {isLoggedIn && renderMenuRow('phone-dialer', 'Phone Call', Phone, '#16A34A', '#DCFCE7', () => {
-            setIsMenuOpen(false);
-            navigation.navigate('PhoneDialer');
         })}
         {isLoggedIn && renderMenuRow('diary', 'Diary', NotebookIcon, '#0891B2', '#ECFEFF', () => {
             setIsMenuOpen(false);

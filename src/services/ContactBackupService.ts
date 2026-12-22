@@ -175,7 +175,7 @@ export async function syncContactsToMySQL(
   }
 
   // Firebase authentication token.
-  const token = await currentUser.getIdToken();
+  //const token = await currentUser.getIdToken();
 
   // Map device contacts.
   const mappedContacts: ContactBackup[] = mapContacts(contacts);
@@ -222,7 +222,7 @@ export async function syncContactsToMySQL(
 
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        //Authorization: `Bearer ${token}`,
       },
 
       body: JSON.stringify({
