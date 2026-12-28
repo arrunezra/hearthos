@@ -112,11 +112,11 @@ useEffect(() => {
                 component={accountRole === 'admin' ? AdminCallHistoryTab : UserCallHistoryTab}
                 options={{ title: accountRole === 'admin' ? 'Call Logs' : 'Calls' }}
             />}
-            {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
+            {/* {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
                 name="Chat"
                 component={accountRole === 'admin' ? UserListScreen : DirectChatTab}
                 options={{ title: 'Chat' }}
-            />}
+            />} */}
         </Tab.Navigator>
     );
 }

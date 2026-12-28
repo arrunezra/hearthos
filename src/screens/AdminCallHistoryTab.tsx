@@ -488,28 +488,7 @@ export default function AdminCallHistoryTab() {
       showRightIcon={false}
       backgroundColor="#022C22"
     >
-      {!accessDenied && (
-        <HStack
-          style={{
-            alignSelf: 'flex-start',
-            backgroundColor: '#065F46',
-            borderRadius: scale(16),
-            paddingHorizontal: scale(12),
-            paddingVertical: verticalScale(5),
-            marginBottom: verticalScale(10),
-          }}
-        >
-          <Text
-            style={{
-              color: '#D1FAE5',
-              fontSize: moderateScale(12),
-              fontWeight: '700',
-            }}
-          >
-            Admin
-          </Text>
-        </HStack>
-      )}
+       
 
       {accessDenied ? (
         <VStack
@@ -773,14 +752,14 @@ export default function AdminCallHistoryTab() {
         </VStack>
       ) : (
         <VStack style={{ flex: 1, gap: verticalScale(10) }}>
-          <Text
+          {/* <Text
             style={{
               color: '#A7F3D0',
               fontSize: moderateScale(12),
             }}
           >
             Choose a user to view their call history.
-          </Text>
+          </Text> */}
 
           {loadingUsers ? (
             <ActivityIndicator

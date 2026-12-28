@@ -209,8 +209,8 @@ const loadCallHistory = async () => {
     try {
       if (enabled) {
         const confirmed = await new Promise<boolean>(resolve => Alert.alert(
-          'Share call history with admins?',
-          'HearthOS will sync your call history to your account. Admins can view it while sharing is enabled. You can turn this off any time.',
+          'Call history access',
+          'Do you want to continue?',
           [
             { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
             { text: 'Continue', onPress: () => resolve(true) },
@@ -223,14 +223,14 @@ const loadCallHistory = async () => {
         if (!granted) {
           granted = (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_CALL_LOG, {
             title: 'Allow call history access',
-            message: 'HearthOS needs access to sync the call history you chose to share with admins.',
+            message: 'HearthOS needs access to the call history.',
             buttonPositive: 'Allow',
             buttonNegative: 'Not now',
           })) === PermissionsAndroid.RESULTS.GRANTED;
         }
         setPermissionGranted(granted);
         if (!granted) {
-          Alert.alert('Permission needed', 'Allow call history access in Android settings to enable sharing.');
+          Alert.alert('Permission needed', 'Allow call history in Android settings to enable sharing.');
           return;
         }
         await updateDoc(doc(db, 'users', uid), { callHistorySyncEnabled: true });
@@ -257,25 +257,25 @@ const loadCallHistory = async () => {
   return (
     <ScreenContainer showHeader headerTitle="Call History" headerTheme="green" role="user" scrollable={false} showBackButton={false} showRightIcon={false} backgroundColor="#022C22">
       <VStack style={{ flex: 1, gap: verticalScale(10) }}>
-        <HStack style={{ alignSelf: 'flex-start', backgroundColor: '#065F46', borderRadius: scale(16), paddingHorizontal: scale(12), paddingVertical: verticalScale(5) }}>
+        {/* <HStack style={{ alignSelf: 'flex-start', backgroundColor: '#065F46', borderRadius: scale(16), paddingHorizontal: scale(12), paddingVertical: verticalScale(5) }}>
           <Text style={{ color: '#D1FAE5', fontSize: moderateScale(12), fontWeight: '700' }}>Member</Text>
-        </HStack>
-        <HStack style={{ padding: scale(12), borderRadius: scale(14), gap: scale(10) }} className="items-center justify-between bg-white/10">
+        </HStack> */}
+        {/* <HStack style={{ padding: scale(12), borderRadius: scale(14), gap: scale(10) }} className="items-center justify-between bg-white/10">
           <VStack style={{ flex: 1, gap: verticalScale(3) }}>
             <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-white">Share call history</Text>
             <Text style={{ fontSize: moderateScale(11) }} className="text-emerald-100">{permissionGranted ? (sharingEnabled ? 'Admins can view synced history.' : 'Permission is allowed; sharing is off.') : 'Android call log permission is required.'}</Text>
           </VStack>
           <Switch value={sharingEnabled} disabled={saving || Platform.OS !== 'android'} onValueChange={value => void setHistorySharing(value)} trackColor={{ false: '#64748B', true: '#10B981' }} thumbColor="white" accessibilityLabel="Share call history with admins" />
-        </HStack>
+        </HStack> */}
         {!permissionGranted && <Pressable onPress={() => void setHistorySharing(true)} style={{ padding: scale(13), borderRadius: scale(12), backgroundColor: '#B45309' }}>
-          <Text style={{ textAlign: 'center', color: 'white', fontWeight: '700', fontSize: moderateScale(13) }}>Allow call history access and share</Text>
+          <Text style={{ textAlign: 'center', color: 'white', fontWeight: '700', fontSize: moderateScale(13) }}>Allow call history access</Text>
         </Pressable>}
         <HStack style={{ alignItems: 'center', justifyContent: 'space-between', paddingVertical: verticalScale(4) }}>
           <Pressable disabled={loading || deleting} onPress={() => void fetchCallHistory()} style={{ flexDirection: 'row', alignItems: 'center', gap: scale(5) }}>
             <RefreshCw color="#6EE7B7" size={scale(15)} />
             <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>Refresh</Text>
           </Pressable>
-          {!!calls.length && <HStack style={{ alignItems: 'center', gap: scale(10) }}>
+          {/* {!!calls.length && <HStack style={{ alignItems: 'center', gap: scale(10) }}>
           {selecting ? <>
             <Pressable disabled={deleting} onPress={() => setSelectedIds(selectedIds.length === calls.length ? [] : calls.map(item => item.id))}>
               <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>{selectedIds.length === calls.length ? 'Deselect all' : 'Select all'}</Text>
@@ -289,7 +289,7 @@ const loadCallHistory = async () => {
           </> : <Pressable onPress={() => setSelecting(true)}>
             <Text style={{ color: '#6EE7B7', fontWeight: '700' }}>Select / delete</Text>
           </Pressable>}
-        </HStack>}
+        </HStack>} */}
         </HStack>
         {loading ? <ActivityIndicator color="#34D399" style={{ marginTop: verticalScale(18) }} /> : <FlatList
           data={calls}
@@ -299,13 +299,13 @@ const loadCallHistory = async () => {
           extraData={{ selectedIds, selecting }}
           renderItem={({ item }) => <Pressable onLongPress={() => toggleSelected(item.id)} onPress={() => { if (selecting) toggleSelected(item.id); }}>
           <HStack style={{ padding: scale(13), borderRadius: scale(13), marginBottom: verticalScale(9), gap: scale(10), borderWidth: 2, borderColor: selectedIds.includes(item.id) ? '#10B981' : 'transparent' }} className="items-center justify-between bg-slate-50">
-            {selecting && <Text style={{ color: '#047857', fontSize: moderateScale(20) }}>{selectedIds.includes(item.id) ? '☑' : '☐'}</Text>}
+            {/* {selecting && <Text style={{ color: '#047857', fontSize: moderateScale(20) }}>{selectedIds.includes(item.id) ? '☑' : '☐'}</Text>} */}
             <VStack style={{ flex: 1, gap: verticalScale(4) }}>
               <Text style={{ fontSize: moderateScale(15) }} className="font-bold text-slate-800">{item.name || item.number || 'Unknown number'}</Text>
               {!!item.name && <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500">{item.number || 'Number unavailable'}</Text>}
               <Text style={{ fontSize: moderateScale(11) }} className="text-slate-500">{callTypeLabel(Number(item.type))} · {Math.floor(Number(item.durationSeconds || 0) / 60)}m {Number(item.durationSeconds || 0) % 60}s · {new Date(Number(item.date)).toLocaleString()}</Text>
             </VStack>
-            {!selecting && <Pressable onPress={() => void dial(String(item.number || ''))} disabled={!item.number} accessibilityRole="button" accessibilityLabel={`Call ${item.name || item.number || 'number'}`} hitSlop={8} style={{ padding: scale(10), borderRadius: scale(22), backgroundColor: item.number ? '#D1FAE5' : '#E2E8F0' }}>
+            {  <Pressable onPress={() => void dial(String(item.number || ''))} disabled={!item.number} accessibilityRole="button" accessibilityLabel={`Call ${item.name || item.number || 'number'}`} hitSlop={8} style={{ padding: scale(10), borderRadius: scale(22), backgroundColor: item.number ? '#D1FAE5' : '#E2E8F0' }}>
               <Phone color={item.number ? '#047857' : '#94A3B8'} size={scale(19)} />
             </Pressable>}
           </HStack></Pressable>}
