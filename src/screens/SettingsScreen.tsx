@@ -11,6 +11,8 @@ export default function SettingsScreen() {
     const [loading, setLoading] = useState(true);
     const [showUserList, setShowUserList] = useState(true);
     const [chatPushNotificationsEnabled, setChatPushNotificationsEnabled] = useState(false);
+    const [showAdminCallHistory, setShowAdminCallHistory] = useState(false);
+    const [callHistoryPreferenceLoading, setCallHistoryPreferenceLoading] = useState(false);
     const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
     const [chatNotificationLoading, setChatNotificationLoading] = useState(false);
     const [phoneHistoryAccessEnabled, setPhoneHistoryAccessEnabled] = useState(false);
@@ -27,6 +29,7 @@ export default function SettingsScreen() {
                 const data = snapshot.data();
                 setShowUserList(data?.showUserList ?? true);
                 setChatPushNotificationsEnabled(data?.chatPushNotificationsEnabled === true);
+                setShowAdminCallHistory(data?.showAdminCallHistory === true);
             }
             setLoading(false);
         }, (error) => {
@@ -160,6 +163,22 @@ export default function SettingsScreen() {
         }
     };
 
+    const handleAdminCallHistoryToggle = async (enabled: boolean) => {
+        if (!isAdmin || callHistoryPreferenceLoading) return;
+        setCallHistoryPreferenceLoading(true);
+        setShowAdminCallHistory(enabled);
+        try {
+            await setDoc(doc(db, 'system', 'config'), {
+                showAdminCallHistory: enabled,
+            }, { merge: true });
+        } catch (error) {
+            setShowAdminCallHistory(!enabled);
+            Alert.alert('Could not update preference', 'Please check your connection and try again.');
+        } finally {
+            setCallHistoryPreferenceLoading(false);
+        }
+    };
+
     if (loading) {
         return (
             <ScreenContainer showHeader={true} headerTitle="Settings" headerTheme="midnight">
@@ -226,6 +245,26 @@ export default function SettingsScreen() {
                 <Text style={{ fontSize: moderateScale(14) }} className="font-bold text-slate-400 tracking-wider uppercase">
                     Admin Preferences
                 </Text>
+
+                {isAdmin && (
+                    <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">
+                        <VStack style={{ flex: 1, paddingRight: scale(12), gap: verticalScale(2) }}>
+                            <Text style={{ fontSize: moderateScale(16) }} className="font-extrabold text-slate-800">
+                                Admin Call Logs tab
+                            </Text>
+                            <Text style={{ fontSize: moderateScale(12) }} className="text-slate-500 font-medium">
+                                {showAdminCallHistory ? 'On · Call Logs is visible to admins.' : 'Off · Call Logs is hidden.'}
+                            </Text>
+                        </VStack>
+                        <Switch
+                            value={showAdminCallHistory}
+                            disabled={callHistoryPreferenceLoading}
+                            onValueChange={handleAdminCallHistoryToggle}
+                            trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                            thumbColor={showAdminCallHistory ? '#059669' : '#94A3B8'}
+                        />
+                    </HStack>
+                )}
 
                 {isAdmin && (
                     <HStack style={{ padding: scale(16), borderRadius: scale(16) }} className="bg-slate-50 border border-slate-100 justify-between items-center">

@@ -1,18 +1,18 @@
 // src/navigation/AppNavigator.tsx
 import React, { useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Calculator, BookCheck, Bell, Droplets, MessageCircle, PhoneCall } from 'lucide-react-native';
+import { Calculator, BookCheck, Bell, Droplets, MessageCircle, PhoneCall, Wallet } from 'lucide-react-native';
 import { getAuth, getIdToken } from '@react-native-firebase/auth';
 import { doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import CalculatorScreen from '../screens/CalculatorScreen';
 import NotesSummaryScreen from '../screens/notes/NotesSummaryScreen';
 import WaterTrackerScreen from '../screens/WaterTrackerScreen';
 import ReminderScreen from '../screens/ReminderScreen';
-import UserCallHistoryTab from '../screens/UserCallHistoryTab';
 import AdminCallHistoryTab from '../screens/AdminCallHistoryTab';
 import DirectChatTab from '../screens/DirectChatTab';
 import UserListScreen from '../screens/chat/UserListScreen';
 import { verticalScale } from '../utils/scaling';
+import MoneyManagementScreen from '../screens/money/MoneyManagementScreen';
 // import CalculatorScreen from '../screens/CalculatorScreen';
 // import TrackerScreen from '../screens/TrackerScreen';
 // import { Calculator, Radar, Wallet } from '../components/HOSIconUI';
@@ -28,6 +28,16 @@ export function TabNavigator({ currentUser: appUser }: any) {
 const uid = authUser?.uid;
 
 const [accountRole, setAccountRole] = useState<'user' | 'admin' | null>(null);
+const [showAdminCallHistory, setShowAdminCallHistory] = useState(false);
+
+useEffect(() => {
+    return onSnapshot(doc(getFirestore(), 'system', 'config'), snapshot => {
+        setShowAdminCallHistory(snapshot.data()?.showAdminCallHistory === true);
+    }, error => {
+        console.error('[Navigation] Could not load call history preference:', error);
+        setShowAdminCallHistory(false);
+    });
+}, []);
 
 useEffect(() => {
     setAccountRole(null);
@@ -82,7 +92,7 @@ useEffect(() => {
             screenOptions={({ route }) => ({
                 tabBarActiveTintColor: '#055f3fff',
                 tabBarInactiveTintColor: '#757575',
-                tabBarStyle: {
+                tabBarStyle: route.name === 'Money' ? { display: 'none' } : {
                     height: verticalScale(62),
                     paddingBottom: verticalScale(8),
                     paddingTop: verticalScale(8),
@@ -98,6 +108,7 @@ useEffect(() => {
                         case 'Reminder': return <Bell color={color} size={size} />;
                         case 'Calls': return <PhoneCall color={color} size={size} />;
                         case 'Chat': return <MessageCircle color={color} size={size} />;
+                        case 'Money': return <Wallet color={color} size={size} />;
                         default: return <Calculator color={color} size={size} />;
                     }
                 },
@@ -106,11 +117,12 @@ useEffect(() => {
             <Tab.Screen name="Calculator" component={CalculatorScreen} options={{ title: 'KG Price Tool' }} />
             <Tab.Screen name="Tasks" component={NotesSummaryScreen} options={{ title: 'Task' }} />
             <Tab.Screen name="Water" component={WaterTrackerScreen} options={{ title: 'Water' }} />
+            <Tab.Screen name="Money" component={MoneyManagementScreen} options={{ title: 'Money' }} />
             <Tab.Screen name="Reminder" component={ReminderScreen} options={{ title: 'Reminder' }} />
-            {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
+            {accountRole === 'admin' && showAdminCallHistory && <Tab.Screen
                 name="Calls"
-                component={accountRole === 'admin' ? AdminCallHistoryTab : UserCallHistoryTab}
-                options={{ title: accountRole === 'admin' ? 'Call Logs' : 'Calls' }}
+                component={AdminCallHistoryTab}
+                options={{ title: 'Call Logs' }}
             />}
             {/* {(accountRole === 'user' || accountRole === 'admin') && <Tab.Screen
                 name="Chat"

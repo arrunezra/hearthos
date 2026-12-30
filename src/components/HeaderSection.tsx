@@ -167,6 +167,10 @@ const HeaderSession = ({
                 setIsMenuOpen(false);
                 navigation.navigate('Settings');
             })}
+            {renderMenuRow('user-details', 'User Details', User2, '#0F766E', '#CCFBF1', () => {
+                setIsMenuOpen(false);
+                navigation.navigate('AdminUserDetails');
+            })}
             {renderMenuRow('tracker', 'Tracker', Navigation2, '#D97706', '#FFFBEB', () => {
                 setIsMenuOpen(false);
                 navigation.navigate('Tracker');

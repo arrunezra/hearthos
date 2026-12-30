@@ -19,6 +19,7 @@ import { NotebookEntriesScreen } from "../screens/notes/NotebookEntriesScreen";
 import { AddEditNoteScreen } from "../screens/notes/AddEditNoteScreen";
 import { NoteDetailScreen } from "../screens/notes/NoteDetailScreen";
 import AdminExportUsersScreen from "../screens/AdminExportUsersScreen";
+import AdminUserDetailsScreen from "../screens/AdminUserDetailsScreen";
 import AdminNotificationHistoryScreen from "../screens/AdminNotificationHistoryScreen";
 import AdminCustomPushScreen from "../screens/AdminCustomPushScreen";
 import AdminStickerManagerScreen from "../screens/AdminStickerManagerScreen";
@@ -49,6 +50,7 @@ export const RootNavigation = ({ currentUser }: any) => {
                     <RootStack.Screen name="UserListScreen" component={UserListScreen} />
                     <RootStack.Screen name="ChatScreen" component={ChatScreen} />
                     <RootStack.Screen name="Settings" component={SettingsScreen} />
+                    <RootStack.Screen name="AdminUserDetails" component={AdminUserDetailsScreen} />
                     <RootStack.Screen name="VerifyList" component={VerifyListScreen} />
                     <RootStack.Screen name="AdminExportUsers" component={AdminExportUsersScreen} />
                     <RootStack.Screen name="AdminNotificationHistory" component={AdminNotificationHistoryScreen} />
